@@ -57,6 +57,22 @@ class EditorState(EditOps, ToolOps, BuildOps, MoreOps, MoreOps2, ModelDetailOps,
         self.library: Optional[Library] = None
         self._catalog = None
 
+    @property
+    def custom_dlls(self) -> dict:
+        """{lower-case DLL name: path} of the DLLs made for this map (mode copies, patched modules)."""
+        return self.__dict__.get("_custom_dlls", {})
+
+    @custom_dlls.setter
+    def custom_dlls(self, value) -> None:
+        """Each DLL made for the map gets its server copy (serverdll/ in the export folder) at once."""
+        self.__dict__["_custom_dlls"] = dict(value or {})
+        for k, p in self.__dict__["_custom_dlls"].items():       # (a copy made again in its place: written again)
+            if p and os.path.isfile(p):
+                try:
+                    self.write_server_dll(p)
+                except Exception:
+                    pass
+
     # ---------------------------------------------------------------------------------- loading
     def scene_names(self) -> List[str]:
         return [p.split("/")[-1] for p in self.fs.list("scns", ".scn")]

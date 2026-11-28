@@ -1389,6 +1389,22 @@ class EditOps:
         except Exception:
             return []
 
+    @undoable(True, "handrail collision")
+    def fix_twin_rails(self) -> str:
+        """The handrails of the gangplanks of a map made before v1.0.22: collision only where the railing is seen (see
+        twinships.fix_rail_collision)."""
+        from .. import twinships
+        if self.opt is None:
+            raise ValueError("open a map first")
+        r = twinships.fix_rail_collision(self.opt, self.heightmap_edit())
+        if not r["rails"]:
+            return "no handrails of the old kind on the gangplanks: nothing to change"
+        self.dirty_map = True
+        self._walk_key = self._ff_key = None
+        self._changed_geometry()
+        return (f"{r['rails']} handrails: {r['boxes_out']} tall boxes out, {r['boxes_in']} boxes as high as the railing in, "
+                f"their floor-collision walls {twinships.RAIL_H:.0f} high (they were {twinships.OLD_RAIL_H:.0f}) - save the map")
+
     @undoable(True, "rebuild gangplanks")
     def rebuild_twin_gangplanks(self, gap: float = 800.0, rails: bool = False) -> str:
         """For a map made before the ramps: new gangplanks (ramp up, walkway over the rails, ramp down) + floor collision."""
@@ -2033,6 +2049,103 @@ class EditOps:
                 continue
         return ""
 
+    SERVER_DLL_DIR = "serverdll"
+
+    def server_dll_dir(self) -> str:
+        """Where the server copies of the map DLLs go: ``serverdll`` in the export folder."""
+        return os.path.join(self.export_dir(), self.SERVER_DLL_DIR)
+
+    def write_server_dll(self, path: str, name: str = "") -> str:
+        """The server copy (it imports vtServer, not vtKernel) of the DLL at ``path`` in serverdll/, under the same name
+        (or ``name``).  -> its path; '' when that DLL does not import the game's engine.  The original stays as it is."""
+        from .. import dllpatch
+        data = open(path, "rb").read()
+        srv = dllpatch.server_dll(data)
+        if srv is None:
+            return ""
+        folder = self.server_dll_dir()
+        os.makedirs(folder, exist_ok=True)
+        dst = os.path.join(folder, name or os.path.basename(path))
+        if os.path.abspath(dst).lower() == os.path.abspath(path).lower():
+            raise ValueError("the server copy would be written over the DLL itself")
+        if not (os.path.isfile(dst) and open(dst, "rb").read() == srv):
+            with open(dst + ".tmp", "wb") as f:
+                f.write(srv)
+            os.replace(dst + ".tmp", dst)
+        return dst
+
+    def write_server_dlls(self) -> list:
+        """Server copies of this map's own DLLs: its mode DLL when it is not one of the game's, and every DLL made for
+        it (rain, bomb zones, flags ...).  -> [paths written]."""
+        from .. import gamemode
+        out, seen = [], set()
+        cands = []
+        if self.scene is not None:
+            main = str(self.scene.main_module_name).rstrip("\0")
+            if main and main.lower() not in gamemode.STOCK_MODE_DLLS:
+                p = self.find_game_dll(main)
+                if p:
+                    cands.append((p, main))
+        for k, p in dict(getattr(self, "custom_dlls", {}) or {}).items():
+            if p and os.path.isfile(p):
+                cands.append((p, os.path.basename(p)))
+        for p, nm in cands:
+            if nm.lower() in seen:
+                continue
+            seen.add(nm.lower())
+            try:
+                d = self.write_server_dll(p, nm)
+            except (OSError, ValueError):
+                d = ""
+            if d:
+                out.append(d)
+        return out
+
+    def custom_mode_dlls_of_all_maps(self) -> list:
+        """[(scene, DLL name, path or '')] of every scene of the game whose main module is not one of the game's own
+        mode DLLs (a map with its own mode DLL: rain, bomb zones, weapons ...)."""
+        from .. import gamemode
+        from ..scn import Scene
+        out = []
+        for sc in self.scene_names():
+            try:
+                p = self.fs.find("scns/" + sc)
+                if not p:
+                    continue
+                data = open(p, "rb").read()
+                main = str(Scene.parse(data).main_module_name).rstrip("\0")
+            except Exception:
+                continue
+            if main and main.lower() not in gamemode.STOCK_MODE_DLLS:
+                out.append((sc, main, self.find_game_dll(main)))
+        return out
+
+    def save_server_dlls_of_all_maps(self, found=None) -> str:
+        """Server copies of the mode DLLs of every map that has its own (see custom_mode_dlls_of_all_maps) in serverdll/."""
+        found = self.custom_mode_dlls_of_all_maps() if found is None else found
+        done, missing, skipped = {}, [], []
+        for sc, name, path in found:
+            if name.lower() in done:
+                continue
+            if not path:
+                missing.append(name)
+                continue
+            try:
+                d = self.write_server_dll(path, name)
+            except (OSError, ValueError) as e:
+                skipped.append(f"{name} ({e})")
+                continue
+            if d:
+                done[name.lower()] = d
+            else:
+                skipped.append(f"{name} (it does not use the game's engine)")
+        msg = f"{len(done)} server DLLs in {self.server_dll_dir()}"
+        if missing:
+            msg += "; not found: " + ", ".join(sorted(set(missing)))
+        if skipped:
+            msg += "; left out: " + ", ".join(skipped)
+        return msg
+
     def custom_dll_path(self):
         """Path of the scene's main DLL when it is not one of the 4 stock mode DLLs (e.g. the rain copy), else None."""
         from .. import gamemode
@@ -2115,5 +2228,18 @@ class EditOps:
         for f in files:
             kinds[f.split("/")[0]] = kinds.get(f.split("/")[0], 0) + 1
         self.export_summary = ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
+        try:
+            srv = self.write_server_dlls()
+        except Exception:
+            srv = []
+        if srv:                                       # in the zip too (serverdll/: the installer leaves it alone)
+            with zipfile.ZipFile(out_zip, "a", zipfile.ZIP_DEFLATED) as z:
+                have = set(z.namelist())
+                for p in srv:
+                    rel = f"{self.SERVER_DLL_DIR}/{os.path.basename(p)}"
+                    if rel not in have:
+                        z.write(p, rel)
+                        files = files + [rel]
+            self.export_summary += f"; {len(srv)} server DLLs in {self.SERVER_DLL_DIR}/"
         self.log(f"exported {len(files)} files to {out_zip} ({self.export_summary})")
         return {"files": files, "missing": list(getattr(self, "_missing_deps", []))}

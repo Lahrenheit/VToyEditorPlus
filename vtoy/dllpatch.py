@@ -1819,3 +1819,79 @@ def bomb_fuse(data: bytes) -> float:
     """Seconds from planting to the explosion with this DO mode DLL (the game's: 20)."""
     got = bomb_rules(data)
     return got[0] if got else BOMB_FUSE_MS / 1000.0
+
+
+# ------------------------------------------------------------------------------------------------ server DLLs
+# A module DLL of Torrente Online imports the engine as "vtKernel" (the game: TorrenteOnline.exe and its vtKernel.dll).  The
+# dedicated server runs the same modules against its own engine, "vtServer": a server copy of a DLL is the same file with
+# that one import name changed (same length, so nothing else moves).
+KERNEL_IMPORT = b"vtkernel"
+SERVER_IMPORT = b"vtServer"
+
+
+def _rva_to_off(pe: "_PE", rva: int) -> Optional[int]:
+    for s in pe.secs:
+        if s["va"] <= rva < s["va"] + max(s["vs"], s["rs"]):
+            return s["ro"] + rva - s["va"]
+    return None
+
+
+def import_names(data: bytes) -> List[str]:
+    """Names of the DLLs a PE file imports, in its import table's order."""
+    d = bytearray(data)
+    pe = _PE(d)
+    opt = pe.pe + 24
+    magic = struct.unpack_from("<H", d, opt)[0]
+    ddir = opt + (96 if magic == 0x10B else 112)
+    irva = struct.unpack_from("<I", d, ddir + 8)[0]
+    o = _rva_to_off(pe, irva) if irva else None
+    out = []
+    while o is not None and o + 20 <= len(d):
+        oft, ts, fc, name, ft = struct.unpack_from("<IIIII", d, o)
+        if name == 0:
+            break
+        no = _rva_to_off(pe, name)
+        if no is None:
+            break
+        out.append(bytes(d[no:d.index(0, no)]).decode("latin-1"))
+        o += 20
+    return out
+
+
+def is_server_dll(data: bytes) -> bool:
+    try:
+        return any(n.lower().split(".")[0] == SERVER_IMPORT.decode().lower() for n in import_names(data))
+    except (ValueError, struct.error):
+        return False
+
+
+def server_dll(data: bytes) -> Optional[bytes]:
+    """The server copy of a module DLL (its "vtKernel" import made "vtServer"), or None when it does not import the
+    game's engine (or is no PE file).  A server copy comes back as it is."""
+    d = bytearray(data)
+    try:
+        pe = _PE(d)
+    except (ValueError, struct.error):
+        return None
+    opt = pe.pe + 24
+    magic = struct.unpack_from("<H", d, opt)[0]
+    ddir = opt + (96 if magic == 0x10B else 112)
+    irva = struct.unpack_from("<I", d, ddir + 8)[0]
+    o = _rva_to_off(pe, irva) if irva else None
+    found = False
+    while o is not None and o + 20 <= len(d):
+        name = struct.unpack_from("<I", d, o + 12)[0]
+        if name == 0:
+            break
+        no = _rva_to_off(pe, name)
+        if no is None:
+            break
+        nm = bytes(d[no:d.index(0, no)])
+        stem = nm.split(b".")[0]
+        if stem.lower() == KERNEL_IMPORT:
+            d[no:no + len(SERVER_IMPORT)] = SERVER_IMPORT
+            found = True
+        elif stem.lower() == SERVER_IMPORT.lower():
+            found = True
+        o += 20
+    return bytes(d) if found else None

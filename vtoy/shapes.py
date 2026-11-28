@@ -1,4 +1,6 @@
-"""Ready-made shapes to build with (box, cylinder, cone, ramp, stairs, pyramid, prism from points ...), as faces.
+"""Ready-made shapes to build with (box, cylinder, cone, ramp, stairs, pyramid, tube, pipe, half pipe, quarter pipe,
+arch, doorway, room, dome, sphere, spiral stairs, ring, star, stepped pyramid, arched bridge, roof, prism from points ...),
+as faces - and, for the hollow ones, the collision boxes that leave their hollow open (``boxes``).
 
 Every shape is made in its own frame (x = width, y = up, z = depth; origin = bottom centre), then turned ``yaw`` degrees
 about the vertical axis and put at ``at`` (engine).  Faces are (points (n, 3), outward normal); concave outlines are cut
@@ -17,11 +19,33 @@ from typing import List, Sequence, Tuple
 
 import numpy as np
 
-KINDS = ("box", "cylinder", "cone", "ramp", "stairs", "pyramid", "wall", "disc")
+KINDS = ("box", "cylinder", "cone", "ramp", "stairs", "pyramid", "wall", "disc",
+         "tube", "pipe", "half_pipe", "quarter_pipe", "arch", "doorway", "room", "dome", "sphere", "spiral", "ring", "star",
+         "podium", "bridge", "roof")
 POINT_KINDS = ("polygon", "rect", "circle")
 DEFAULT_SIZE = {"box": (200.0, 200.0, 200.0), "cylinder": (150.0, 300.0, 150.0), "cone": (200.0, 300.0, 200.0),
                 "ramp": (200.0, 150.0, 400.0), "stairs": (200.0, 200.0, 400.0), "pyramid": (300.0, 250.0, 300.0),
-                "wall": (600.0, 300.0, 20.0), "disc": (300.0, 12.0, 300.0)}
+                "wall": (600.0, 300.0, 20.0), "disc": (300.0, 12.0, 300.0),
+                "tube": (200.0, 300.0, 200.0),          # standing: a chimney, a silo, a well
+                "pipe": (300.0, 300.0, 800.0),          # lying along its depth: a tunnel you walk through
+                "half_pipe": (600.0, 250.0, 1000.0),    # a U channel along its depth
+                "quarter_pipe": (400.0, 250.0, 300.0),  # a curved ramp: flat at the front, upright at the back
+                "arch": (400.0, 400.0, 60.0), "doorway": (400.0, 300.0, 20.0), "room": (500.0, 300.0, 500.0),
+                "dome": (400.0, 200.0, 400.0), "sphere": (200.0, 200.0, 200.0), "spiral": (400.0, 400.0, 400.0),
+                "ring": (400.0, 80.0, 400.0), "star": (300.0, 100.0, 300.0), "podium": (600.0, 160.0, 600.0),
+                "bridge": (200.0, 150.0, 800.0), "roof": (400.0, 200.0, 600.0)}
+DEFAULT_SIDES = {"star": 5}
+DEFAULT_STEPS = {"spiral": 20, "podium": 4}
+DEFAULT_THICK = {"tube": 20.0, "pipe": 20.0, "half_pipe": 20.0, "arch": 60.0, "room": 20.0, "spiral": 25.0, "bridge": 20.0}
+THICK_KINDS = tuple(DEFAULT_THICK)
+SIDES_KINDS = ("cylinder", "cone", "disc", "tube", "pipe", "half_pipe", "quarter_pipe", "arch", "dome", "sphere", "ring",
+               "star", "bridge")
+STEPS_KINDS = ("stairs", "spiral", "podium")
+# climbed on / walked through: only floor and wall faces of the height map, no collision box (a box would be a wall or
+# would fill their hollow)
+CLIMB = ("ramp", "stairs", "cone", "pyramid", "pipe", "half_pipe", "quarter_pipe", "dome", "spiral", "ring", "podium",
+         "bridge", "roof")
+DOOR_W, DOOR_H = 120.0, 220.0
 
 Face = Tuple[np.ndarray, np.ndarray]
 
@@ -141,8 +165,186 @@ def _point_in(pt, poly) -> bool:
     return inside
 
 
-def local_faces(kind: str, size, sides: int = 16, steps: int = 8) -> List[Face]:
+def _orient(pts: np.ndarray, want) -> Face:
+    """A face with its normal turned towards ``want`` (the points reversed when needed)."""
+    n = _normal(pts)
+    if n @ np.asarray(want, np.float64) < 0:
+        return pts[::-1].copy(), -n
+    return pts, n
+
+
+def _ellipse(rx: float, ry: float, a0: float, a1: float, n: int) -> np.ndarray:
+    a = np.linspace(a0, a1, n)
+    return np.stack([rx * np.cos(a), ry * np.sin(a)], 1)
+
+
+def _hollow(outer: np.ndarray, inner: np.ndarray, s0: float, s1: float, to3, closed: bool = True) -> List[Face]:
+    """A wall of thickness between the cross-section curves ``outer`` and ``inner`` ((n, 2), round the origin of the
+    section) pulled from s0 to s1; ``to3(u, v, s)`` puts a section point in the shape's frame.  Open curves (a U) also get
+    the two lips."""
+    P = lambda q, s_: np.asarray(to3(q[0], q[1], s_), np.float64)
+    axis = lambda s_: P((0.0, 0.0), s_)
+    n = len(outer)
+    out = []
+    sm = (s0 + s1) / 2
+    along = axis(s1) - axis(s0)
+    for i in range(n if closed else n - 1):
+        j = (i + 1) % n
+        for ring, sign in ((outer, 1.0), (inner, -1.0)):
+            q = np.array([P(ring[i], s0), P(ring[j], s0), P(ring[j], s1), P(ring[i], s1)])
+            out.append(_orient(q, sign * (q.mean(0) - axis(sm))))
+        for s_, sign in ((s0, -1.0), (s1, 1.0)):
+            q = np.array([P(outer[i], s_), P(outer[j], s_), P(inner[j], s_), P(inner[i], s_)])
+            out.append(_orient(q, sign * along))
+    if not closed:
+        for k, kn in ((0, 1), (n - 1, n - 2)):
+            q = np.array([P(outer[k], s0), P(inner[k], s0), P(inner[k], s1), P(outer[k], s1)])
+            mid, nxt = (outer[k] + inner[k]) / 2, (outer[kn] + inner[kn]) / 2
+            out.append(_orient(q, P(mid, sm) - P(nxt, sm)))
+    return out
+
+
+def _swap(faces_: List[Face], order) -> List[Face]:
+    """Faces with their coordinates re-ordered (a prism made along y turned to lie along x or z)."""
+    o = list(order)
+    return [(p[:, o].copy(), n[o].copy()) for p, n in faces_]
+
+
+def _extrude_x(profile_zy: np.ndarray, x0: float, x1: float) -> List[Face]:
+    """The (z, y) profile pulled along x from x0 to x1."""
+    return _swap(prism(np.asarray(profile_zy, np.float64), x0, x1), (1, 2, 0))
+
+
+def _extrude_z(profile_xy: np.ndarray, z0: float, z1: float) -> List[Face]:
+    """The (x, y) profile pulled along z from z0 to z1."""
+    return _swap(prism(np.asarray(profile_xy, np.float64), z0, z1), (0, 2, 1))
+
+
+def _surface(grid: np.ndarray, centre_of) -> List[Face]:
+    """Quads of a (rows, cols, 3) grid of points closed round its columns, each turned away from ``centre_of(face)``;
+    the quads with a corner twice (the poles) are triangles."""
+    out = []
+    r, c = grid.shape[:2]
+    for i in range(r - 1):
+        for j in range(c):
+            jj = (j + 1) % c
+            q = [grid[i, j], grid[i, jj], grid[i + 1, jj], grid[i + 1, j]]
+            u = []
+            for p_ in q:
+                if not any(np.allclose(p_, v, atol=1e-6) for v in u):
+                    u.append(p_)
+            if len(u) < 3:
+                continue
+            f = np.array(u)
+            out.append(_orient(f, f.mean(0) - centre_of(f)))
+    return out
+
+
+def _arch_dims(w, h, t):
+    ow = max(10.0, w - 2 * t)
+    top = max(10.0, min(t, h / 4))
+    ry = max(5.0, min(ow / 2, h - top - 5.0))
+    ys = max(0.0, h - top - ry)
+    return ow, ow / 2, ry, ys
+
+
+def local_faces(kind: str, size, sides: int = 16, steps: int = 8, thick: float = 20.0) -> List[Face]:
     w, h, d = (max(float(v), 0.5) for v in size)
+    t = max(1.0, float(thick))
+    n = max(3, int(sides))
+    if kind == "tube":                                  # standing, open at both ends
+        t = min(t, w / 2 - 1.0, d / 2 - 1.0)
+        a0, a1 = 0.0, 2 * math.pi * (1 - 1 / n)
+        return _hollow(_ellipse(w / 2, d / 2, a0, a1, n), _ellipse(w / 2 - t, d / 2 - t, a0, a1, n), 0.0, h,
+                       lambda u, v, s_: (u, s_, v))
+    if kind == "pipe":                                  # lying along z, its bottom on the floor
+        t = min(t, w / 2 - 1.0, h / 2 - 1.0)
+        a0, a1 = 0.0, 2 * math.pi * (1 - 1 / n)
+        return _hollow(_ellipse(w / 2, h / 2, a0, a1, n), _ellipse(w / 2 - t, h / 2 - t, a0, a1, n), -d / 2, d / 2,
+                       lambda u, v, s_: (u, v + h / 2, s_))
+    if kind == "half_pipe":                             # the lower half of a pipe along z: a U channel
+        t = min(t, w / 2 - 1.0, h - 1.0)
+        m = max(3, n // 2 + 1)
+        return _hollow(_ellipse(w / 2, h, math.pi, 2 * math.pi, m), _ellipse(w / 2 - t, h - t, math.pi, 2 * math.pi, m),
+                       -d / 2, d / 2, lambda u, v, s_: (u, v + h, s_), closed=False)
+    if kind == "quarter_pipe":                          # rises along +z: flat at -d/2, upright at +d/2
+        a = np.linspace(0.0, math.pi / 2, max(3, n // 2 + 1))
+        prof = [(-d / 2 + d * math.sin(x), h * (1 - math.cos(x))) for x in a] + [(d / 2, 0.0)]
+        return _extrude_x(np.array(prof), -w / 2, w / 2)
+    if kind == "bridge":                                # an arched walkway along z, its ends on the floor
+        zz = np.linspace(-d / 2, d / 2, max(5, n // 2 + 1))
+        hb = max(1.0, h - t)
+        top = [(z, t + hb * (1 - (2 * z / d) ** 2)) for z in zz]
+        bot = [(z, hb * (1 - (2 * z / d) ** 2)) for z in zz[::-1]]
+        return _extrude_x(np.array(top + bot), -w / 2, w / 2)
+    if kind == "roof":                                  # a gable: a triangle along z
+        return _extrude_z(np.array([(-w / 2, 0.0), (w / 2, 0.0), (0.0, h)]), -d / 2, d / 2)
+    if kind == "arch":                                  # a wall (d thick) with a round-topped gate; pillars ``thick`` wide
+        ow, rx, ry, ys = _arch_dims(w, h, t)
+        arc = _ellipse(rx, ry, math.pi, 0.0, max(3, n // 2 + 1))
+        prof = [(-w / 2, 0.0), (-ow / 2, 0.0)] + [(x, ys + y) for x, y in arc] + [(ow / 2, 0.0), (w / 2, 0.0), (w / 2, h),
+                                                                                  (-w / 2, h)]
+        return _extrude_z(np.array(prof), -d / 2, d / 2)
+    if kind == "doorway":                               # a wall with a door (DOOR_W x DOOR_H, smaller in a small wall)
+        dw, dh = min(DOOR_W, w - 20.0), min(DOOR_H, h - 10.0)
+        prof = [(-w / 2, 0.0), (-dw / 2, 0.0), (-dw / 2, dh), (dw / 2, dh), (dw / 2, 0.0), (w / 2, 0.0), (w / 2, h), (-w / 2, h)]
+        return _extrude_z(np.array(prof), -d / 2, d / 2)
+    if kind == "room":                                  # four walls ``thick`` thick, a roof, a door at the front (-z)
+        out = []
+        for b in _room_parts(w, h, d, t):
+            out += _box(*b)
+        return out
+    if kind in ("sphere", "dome"):
+        cy = h / 2 if kind == "sphere" else 0.0
+        ry = h / 2 if kind == "sphere" else h
+        m = max(2, n // 2 if kind == "sphere" else n // 4)
+        lat = np.linspace(-math.pi / 2 if kind == "sphere" else 0.0, math.pi / 2, m + 1)
+        lon = np.linspace(0, 2 * math.pi, n, endpoint=False)
+        g = np.array([[[w / 2 * math.cos(b) * math.cos(a), cy + ry * math.sin(b), d / 2 * math.cos(b) * math.sin(a)]
+                       for a in lon] for b in lat])
+        out = _surface(g, lambda f: np.array([0.0, cy, 0.0]))
+        if kind == "dome":
+            out.append((g[0][::-1].copy(), np.array([0.0, -1.0, 0.0])))
+            if _normal(out[-1][0])[1] > 0:
+                out[-1] = (g[0].copy(), np.array([0.0, -1.0, 0.0]))
+        return out
+    if kind == "ring":                                  # a ring lying on the floor (a tyre, a fountain's rim): h = its thickness
+        r = min(h / 2, w / 4, d / 4)
+        m = max(6, n // 2)
+        lon = np.linspace(0, 2 * math.pi, n, endpoint=False)
+        g = np.array([[[(w / 2 - r + r * math.cos(b)) * math.cos(a), r + r * math.sin(b), (d / 2 - r + r * math.cos(b)) * math.sin(a)]
+                       for b in np.linspace(0, 2 * math.pi, m, endpoint=False)] for a in lon])
+        g = np.concatenate([g, g[:1]], 0)               # rows round the ring (closed), columns round the tube
+
+        def tube_centre(f):
+            c = f.mean(0)
+            a = math.atan2(c[2] / (d / 2 - r), c[0] / (w / 2 - r))
+            return np.array([(w / 2 - r) * math.cos(a), r, (d / 2 - r) * math.sin(a)])
+        return _surface(g, tube_centre)
+    if kind == "star":                                  # ``sides`` points, raised h
+        k = max(3, int(sides))
+        a = np.linspace(0, 2 * math.pi, 2 * k, endpoint=False) + math.pi / 2
+        rr = np.where(np.arange(2 * k) % 2 == 0, 1.0, 0.45)
+        return prism(np.stack([w / 2 * rr * np.cos(a), d / 2 * rr * np.sin(a)], 1), 0.0, h)
+    if kind == "podium":                                # ``steps`` blocks, each smaller than the one under it
+        k = max(1, int(steps))
+        out = []
+        for i in range(k):
+            f = 1.0 - 0.75 * i / k
+            out += _box(-w / 2 * f, w / 2 * f, h * i / k, h * (i + 1) / k, -d / 2 * f, d / 2 * f)
+        return out
+    if kind == "spiral":                                # ``steps`` steps round a column ``thick`` in radius, one full turn
+        k = max(3, int(steps))
+        rc = min(max(5.0, t), min(w, d) / 2 - 20.0)
+        out = prism(_ring(rc, rc, max(8, n // 2), 0.0)[:, [0, 2]], 0.0, h)
+        for i in range(k):
+            a0, a1 = 2 * math.pi * i / k, 2 * math.pi * (i + 1) / k
+            arc = np.linspace(a0, a1, 4)
+            outline = [(rc * 0.9 * math.cos(a0), rc * 0.9 * math.sin(a0))]
+            outline += [(w / 2 * math.cos(x), d / 2 * math.sin(x)) for x in arc]
+            outline += [(rc * 0.9 * math.cos(a1), rc * 0.9 * math.sin(a1))]
+            out += prism(np.array(outline), h * i / k, h * (i + 1) / k)
+        return out
     if kind in ("box", "wall"):
         return _box(-w / 2, w / 2, 0.0, h, -d / 2, d / 2)
     if kind in ("cylinder", "disc"):
@@ -192,14 +394,77 @@ def local_faces(kind: str, size, sides: int = 16, steps: int = 8) -> List[Face]:
     raise ValueError(f"unknown shape {kind}")
 
 
+def _room_parts(w, h, d, t):
+    """The boxes (x0, x1, y0, y1, z0, z1) a room is made of: walls, the front one split round the door, the roof."""
+    t = min(t, w / 4, d / 4, h / 4)
+    dw, dh = min(DOOR_W, w - 2 * t - 20.0), min(DOOR_H, h - t - 10.0)
+    yw = h - t
+    return [(-w / 2, -w / 2 + t, 0.0, yw, -d / 2, d / 2), (w / 2 - t, w / 2, 0.0, yw, -d / 2, d / 2),
+            (-w / 2 + t, w / 2 - t, 0.0, yw, d / 2 - t, d / 2),
+            (-w / 2 + t, -dw / 2, 0.0, yw, -d / 2, -d / 2 + t), (dw / 2, w / 2 - t, 0.0, yw, -d / 2, -d / 2 + t),
+            (-dw / 2, dw / 2, dh, yw, -d / 2, -d / 2 + t),
+            (-w / 2, w / 2, yw, h, -d / 2, d / 2)]
+
+
+def local_boxes(kind: str, size, sides: int = 16, steps: int = 8, thick: float = 20.0):
+    """Collision boxes [(centre, half, axes)] of a hollow shape in its own frame, leaving the hollow free (the gate of an
+    arch, the door of a room, the inside of a tube); None for the shapes whose boxes are fitted to the mesh."""
+    w, h, d = (max(float(v), 0.5) for v in size)
+    t = max(1.0, float(thick))
+    I = np.eye(3)
+    box = lambda x0, x1, y0, y1, z0, z1: (np.array([(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2]),
+                                          np.array([(x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2]), I)
+    if kind == "room":
+        return [box(*b) for b in _room_parts(w, h, d, t)]
+    if kind == "doorway":
+        dw, dh = min(DOOR_W, w - 20.0), min(DOOR_H, h - 10.0)
+        return [box(-w / 2, -dw / 2, 0, h, -d / 2, d / 2), box(dw / 2, w / 2, 0, h, -d / 2, d / 2),
+                box(-dw / 2, dw / 2, dh, h, -d / 2, d / 2)]
+    if kind == "arch":
+        ow, rx, ry, ys = _arch_dims(w, h, t)
+        out = [box(-w / 2, -ow / 2, 0, h, -d / 2, d / 2), box(ow / 2, w / 2, 0, h, -d / 2, d / 2)]
+        k = max(4, int(sides) // 2)
+        for i in range(k):                              # over the gate: slices down to the arc at their outer edge
+            xa, xb = -rx + 2 * rx * i / k, -rx + 2 * rx * (i + 1) / k
+            e = min(1.0, max(abs(xa), abs(xb)) / rx)
+            y = ys + ry * math.sqrt(max(0.0, 1 - e * e))
+            if y < h - 1.0:
+                out.append(box(xa, xb, y, h, -d / 2, d / 2))
+        return out
+    if kind == "tube":                                  # one thin upright box per side of the ring
+        t = min(t, w / 2 - 1.0, d / 2 - 1.0)
+        n = max(3, int(sides))
+        mid = _ellipse(w / 2 - t / 2, d / 2 - t / 2, 0.0, 2 * math.pi * (1 - 1 / n), n)
+        out = []
+        for i in range(n):
+            a, b = mid[i], mid[(i + 1) % n]
+            e = b - a
+            L = float(np.hypot(*e))
+            x = np.array([e[0] / L, 0.0, e[1] / L])
+            ax = np.array([x, [0.0, 1.0, 0.0], [-x[2], 0.0, x[0]]])
+            out.append((np.array([(a[0] + b[0]) / 2, h / 2, (a[1] + b[1]) / 2]), np.array([L / 2 + 1.0, h / 2, t / 2]), ax))
+        return out
+    return None
+
+
+def boxes(kind: str, size, at, yaw: float = 0.0, sides: int = 16, steps: int = 8, thick: float = 20.0):
+    """local_boxes put at ``at`` and turned ``yaw`` like the faces; None when the boxes are to be fitted to the mesh."""
+    bx = local_boxes(kind, size, sides, steps, thick)
+    if bx is None:
+        return None
+    R = _rot_y(yaw)
+    t = np.asarray(at, np.float64)
+    return [(c @ R + t, hf, ax @ R) for c, hf, ax in bx]
+
+
 def place(faces: List[Face], at, yaw: float = 0.0) -> List[Face]:
     R = _rot_y(yaw)
     t = np.asarray(at, np.float64)
     return [(p @ R + t, n @ R) for p, n in faces]
 
 
-def faces(kind: str, size, at, yaw: float = 0.0, sides: int = 16, steps: int = 8) -> List[Face]:
-    return place(local_faces(kind, size, sides, steps), at, yaw)
+def faces(kind: str, size, at, yaw: float = 0.0, sides: int = 16, steps: int = 8, thick: float = 20.0) -> List[Face]:
+    return place(local_faces(kind, size, sides, steps, thick), at, yaw)
 
 
 def from_points(kind: str, points: Sequence, height: float, sides: int = 24) -> List[Face]:

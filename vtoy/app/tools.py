@@ -23,6 +23,20 @@ def ray_plane_y(origin, direction, y: float) -> Optional[np.ndarray]:
     return np.asarray(origin, np.float64) + d * t
 
 
+def ray_plane_y_capped(origin, direction, y: float, tmax: float) -> np.ndarray:
+    """Like ray_plane_y, but never further than ``tmax`` along the ray: when the ray grazes the plane (looking almost
+    level) or misses it, the point ``tmax`` away, at the plane's height.  A move drag then follows the mouse at the
+    object's distance instead of jumping kilometres away."""
+    o = np.asarray(origin, np.float64)
+    d = np.asarray(direction, np.float64)
+    t = (y - o[1]) / d[1] if abs(d[1]) > 1e-9 else np.inf
+    if 0 < t <= tmax:
+        return o + d * t
+    p = o + d * tmax
+    p[1] = y
+    return p
+
+
 def gizmo(center, size) -> Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """axis -> (tip, handle centre, handle half size) for a selection centred at ``center`` (display space)."""
     c = np.asarray(center, np.float64)

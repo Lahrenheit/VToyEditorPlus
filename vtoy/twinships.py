@@ -339,9 +339,40 @@ def add_gangplank_meshes(opt, lay, z, width) -> list:
     return out
 
 
-RAIL_H = 110.0          # handrail height above the planks (a player is ~170 tall: cannot step or fall over it)
+RAIL_H = 95.0           # handrail collision above the planks: what you see and a little more (a player cannot step
+                        # over it; up to v1.0.21 it was 110 and stopped bullets 22 cm over the rail)
+OLD_RAIL_H = 110.0      # (maps made before: their rail walls are found by this height)
 RAIL_T = 8.0            # half thickness of the rail walls
 RAIL_VIS_H = 88.0       # what you see: panel 80 + wooden bar 8 (the ship's own railings are 74 + bar)
+RAIL_STEP = 15.0        # length of each collision box along a ramp's rail (the game's boxes only turn about the
+                        # vertical: a ramp's rail is a stair of short boxes, each as high as the rail where it stands)
+
+
+def rail_boxes(x0, x1, y0, y1, zs) -> list:
+    """Collision boxes [(centre, half, axes)] of one rail piece from (x0, planks at y0) to (x1, y1) at z = zs: as high as
+    the railing one sees (RAIL_VIS_H over the planks) all along it.  A flat piece is one box; a ramp's rail a row of short
+    boxes (RAIL_STEP long) following the slope - one big box round a sloping rail stood up to 1.3 m over its low end, an
+    invisible wall for bullets (mp_b_loveboats)."""
+    a, b = (x0, x1) if x0 <= x1 else (x1, x0)
+    ya, yb = (y0, y1) if x0 <= x1 else (y1, y0)
+    L = b - a
+    if L <= 0:
+        return []
+    n = 1 if abs(yb - ya) < 1.0 else max(1, int(np.ceil(L / RAIL_STEP)))
+    out = []
+    for k in range(n):
+        xa, xb = a + L * k / n, a + L * (k + 1) / n
+        pa, pb = ya + (yb - ya) * k / n, ya + (yb - ya) * (k + 1) / n
+        bottom = min(pa, pb) - 5.0
+        top = (pa + pb) / 2 + RAIL_VIS_H
+        grow = 4.0 if n == 1 else 0.5                 # the ends of a flat rail reach the posts; a ramp's boxes overlap
+        out.append(([(xa + xb) / 2, (bottom + top) / 2, zs], [(xb - xa) / 2 + grow, (top - bottom) / 2, RAIL_T], None))
+    return out
+
+
+def _rail_step_box(a, c, sides) -> bool:
+    """A short box of a ramp's rail (rail_boxes): RAIL_T thick across z, standing on one of the rail sides ``sides``."""
+    return abs((c[2] - a[2]) - 2 * RAIL_T) < 1.0 and any(abs((a[2] + c[2]) / 2 - zs) < 1.0 for zs in sides)
 
 
 def _rail_segments(lay, z, width):
@@ -361,11 +392,71 @@ def add_gangplank_rails(opt, lay, z, width) -> list:
     on top) + collision walls, so nobody (and no flag carrier) falls into the sea from it.  Returns the new mesh indices."""
     from . import solids
     meshes = []
+    boxes = []
     for x0, x1, y0, y1, zs in _rail_segments(lay, z, width):
         meshes += solids.railing_visual(opt, [x0, y0, zs], [x1, y1, zs], RAIL_VIS_H, "tablones.tex", lay.get("rail_panel", True))
-        lo_y, hi_y = min(y0, y1) - 5.0, max(y0, y1) + RAIL_H + 10.0
-        regioncopy.add_box(opt, [(x0 + x1) / 2, (lo_y + hi_y) / 2, zs], [abs(x1 - x0) / 2 + 4.0, (hi_y - lo_y) / 2, RAIL_T])
+        boxes += rail_boxes(x0, x1, y0, y1, zs)
+    regioncopy.add_boxes(opt, boxes)
     return meshes
+
+
+def fix_rail_collision(opt, hm, tol: float = 1.5) -> dict:
+    """Maps made before v1.0.22 with railings on the gangplanks: each rail had one box round it, from the planks' lowest
+    point to 1.2 m over their highest - over a ramp, an invisible wall up to 1.3 m above the rail (bullets stopped in the
+    air; mp_b_loveboats) - and floor-collision walls 110 high.  The rails are found by those walls of the .hm (two faces
+    back to back, 115 high over a straight line of planks); their walls are made RAIL_H high and their boxes are made
+    again as high as the railing one sees.  ``opt`` / ``hm`` changed in place.  -> {'rails', 'boxes_out', 'boxes_in'}."""
+    from . import crop
+    rails = {}
+    keep = []
+    for f in hmcopy.unique_faces(hm):
+        n = np.asarray(f.normal, np.float64)
+        pts = np.concatenate(f.contours).astype(np.float64) if f.contours else np.zeros((0, 3))
+        if len(f.contours) == 1 and len(pts) == 4 and abs(abs(n[2]) - 1.0) < 1e-3 and np.ptp(pts[:, 2]) < 0.5:
+            xs = np.unique(np.round(pts[:, 0], 2))
+            if len(xs) == 2:
+                lo_pts = [pts[pts[:, 0] == pts[:, 0].min()], pts[pts[:, 0] == pts[:, 0].max()]]
+                h = [float(np.ptp(q[:, 1])) for q in lo_pts]
+                if all(abs(v - (OLD_RAIL_H + 5.0)) < tol for v in h):
+                    a, b = float(pts[:, 0].min()), float(pts[:, 0].max())
+                    ya, yb = float(lo_pts[0][:, 1].min()) + 5.0, float(lo_pts[1][:, 1].min()) + 5.0
+                    zs = float(pts[0, 2])
+                    rails[(round(a, 1), round(b, 1), round(zs, 1))] = (a, b, ya, yb, zs)
+                    continue
+        keep.append(f)
+    if not rails:
+        return {"rails": 0, "boxes_out": 0, "boxes_in": 0}
+    new_faces = []
+    for a, b, ya, yb, zs in rails.values():
+        q = np.array([(a, ya - 5.0, zs), (b, yb - 5.0, zs), (b, yb + RAIL_H, zs), (a, ya + RAIL_H, zs)], np.float32)
+        for nz in (1.0, -1.0):
+            new_faces.append(hmcopy.make_face(q, (0.0, 0.0, nz)))
+    hm.root = hmcopy.build_tree(keep + new_faces, tuple(hmcopy.box(hm.root)), max(hmcopy.tree_depth(hm.root), 1))
+    # their old boxes: turned by nothing, RAIL_T thick, along the rail from its low point to 1.2 m over its high point
+    blk = crop.read_block(opt)
+    drop = np.zeros(len(blk.boxes), bool)
+    for k, raw in enumerate(blk.boxes):
+        M = np.frombuffer(raw, "<f4", 16).reshape(4, 4)
+        if not np.allclose(M[:3, :3], np.eye(3), atol=1e-4):
+            continue
+        c = M[3, :3].astype(np.float64)
+        h = np.frombuffer(raw, "<f4", 3, 64).astype(np.float64)
+        if abs(h[2] - RAIL_T) > 0.5:
+            continue
+        for a, b, ya, yb, zs in rails.values():
+            lo_y, hi_y = min(ya, yb) - 5.0, max(ya, yb) + OLD_RAIL_H + 10.0
+            if abs(c[2] - zs) < tol and abs(c[0] - (a + b) / 2) < tol and abs(h[0] - ((b - a) / 2 + 4.0)) < tol \
+                    and abs(c[1] - (lo_y + hi_y) / 2) < tol and abs(h[1] - (hi_y - lo_y) / 2) < tol:
+                drop[k] = True
+                break
+    out = int(drop.sum())
+    if out:
+        crop._drop_collision(opt, blk, lambda cen, hull=False: np.zeros(len(cen), bool) if hull else drop)
+    boxes = []
+    for a, b, ya, yb, zs in rails.values():
+        boxes += rail_boxes(a, b, ya, yb, zs)
+    regioncopy.add_boxes(opt, boxes)
+    return {"rails": len(rails), "boxes_out": out, "boxes_in": len(boxes)}
 
 
 def _flat_rail(opt, x0, x1, y, zs):
@@ -475,8 +566,8 @@ def rebuild_gangplanks(st, stock_opt, stock_hm, gap: float = 800.0, bridges=(-25
         for i in regioncopy.find_boxes(opt, [x_lo, lay["deck"] - 80.0, z - bridge_width],
                                        [x_hi, lay["top"] + RAIL_H + 40.0, z + bridge_width]):
             a, b = regioncopy._box_bounds(crop.read_block(opt).boxes[i])
-            if b[0] - a[0] > 200:                   # planks / rails are long; the crates' boxes (~1 m) stay
-                boxes.append(i)
+            if b[0] - a[0] > 200 or _rail_step_box(a, b, (z - bridge_width / 2, z + bridge_width / 2)):
+                boxes.append(i)                     # planks / rails are long (or a ramp rail's steps); crates' boxes stay
     if boxes:
         crop.remove_collision_indices(opt, sorted(set(boxes)))
     if old:
@@ -602,8 +693,8 @@ def remove_bridge(opt, hm, b: dict) -> dict:
     boxes = []
     for i in regioncopy.find_boxes(opt, lo - [0, 40, 0], hi):
         a, c = regioncopy._box_bounds(crop.read_block(opt).boxes[i])
-        if c[0] - a[0] > 150:                         # planks / rails are long; crate boxes stay
-            boxes.append(i)
+        if c[0] - a[0] > 150 or _rail_step_box(a, c, (b["z"] - h, b["z"] + h)):
+            boxes.append(i)                           # planks / rails are long (or a ramp rail's steps); crate boxes stay
     if boxes:
         crop.remove_collision_indices(opt, sorted(set(boxes)))
     if old:

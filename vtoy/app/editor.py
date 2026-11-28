@@ -824,15 +824,20 @@ class Editor(ToolPanels):
         movable = lambda s: s is not None and (self.tool != "rotate" or st.can_rotate_any(s)) \
             and (self.tool != "scale" or st.can_scale(s))
         axis = None
+        grab_y = None                                  # height of the point grabbed (the drag plane goes through it)
         if self.tool in ("move", "rotate") and movable(st.selection):
             g = self.sel_geometry()
             if g is not None:
                 axis = tools.hit_handle(o, d, *g)
+                if axis is not None:
+                    grab_y = float(g[0][1])
         if axis is None:
-            sel, _ = st.pick_hit(o, d)
+            sel, t_hit = st.pick_hit(o, d)
             st.selection = sel
             if sel is None:
                 return
+            if t_hit is not None and np.isfinite(t_hit):
+                grab_y = float((np.asarray(o, np.float64) + np.asarray(d, np.float64) * float(t_hit))[1])
         sel = st.selection
         if self.tool == "select":
             return
@@ -845,10 +850,19 @@ class Editor(ToolPanels):
         self.pend_pos[:] = 0
         self.pend_rot[:] = 0
         self.pend_scale = 1.0
-        plane_y = float(st.position_of(sel)[1])
-        hit0 = tools.ray_plane_y(o, d, plane_y)
-        self.drag = dict(tool=self.tool, axis=axis, plane_y=plane_y, hit0=hit0, my0=my, sel=sel,
-                         dist=float(np.linalg.norm(st.position_of(sel) * [1, 1, -1] - st.camera.pos)))
+        # the drag plane: level, through the point that was grabbed - not through the object's origin, which for a
+        # map mesh is often far under it (a mouse step then moved it metres and out of view)
+        if grab_y is None:
+            g = self.sel_geometry()
+            grab_y = float(g[0][1]) if g is not None else float(st.position_of(sel)[1])
+        plane_y = grab_y
+        dist = float(np.linalg.norm(st.position_of(sel) * [1, 1, -1] - st.camera.pos))
+        g = self.sel_geometry()
+        if g is not None:
+            dist = float(np.linalg.norm(np.asarray(g[0], np.float64) - np.asarray(st.camera.pos, np.float64)))
+        tmax = max(3.0 * dist, 300.0)
+        hit0 = tools.ray_plane_y_capped(o, d, plane_y, tmax)
+        self.drag = dict(tool=self.tool, axis=axis, plane_y=plane_y, hit0=hit0, my0=my, sel=sel, dist=dist, tmax=tmax)
 
     def tool_drag(self, o, d, mx: float, my: float, dx: float, dy: float) -> None:
         dr = self.drag
@@ -880,13 +894,9 @@ class Editor(ToolPanels):
         if dr["tool"] == "move":
             axis = dr["axis"] or next((a for a, k in (("X", glfw.KEY_X), ("Y", glfw.KEY_Y), ("Z", glfw.KEY_Z)) if self.key(k)), None) \
                 or {"free": "free", "X": "X", "Y": "Y", "Z": "Z"}[self.axis_move]
-            hit = tools.ray_plane_y(o, d, dr["plane_y"])
-            if dr["hit0"] is None and hit is not None:
+            hit = tools.ray_plane_y_capped(o, d, dr["plane_y"], dr.get("tmax", max(3.0 * dr["dist"], 300.0)))
+            if dr["hit0"] is None:
                 dr["hit0"] = hit
-            if hit is None:
-                hit = dr["hit0"]
-            if hit is None or dr["hit0"] is None:
-                hit = dr["hit0"] = np.zeros(3)
             delta = tools.move_delta(axis, dr["hit0"], hit, my - dr["my0"], max(dr["dist"] * 0.0025, 0.3))
             self.pend_pos[:] = tools.display_to_engine(delta)
             self.manip = True
@@ -1403,8 +1413,8 @@ class Editor(ToolPanels):
                 self.export_path = os.path.join(self.state.export_dir(),
                                                 st.map_stem() + ".zip")
                 self.pending_popup = "export"
-            if imgui.menu_item("New map from CS 1.6 (.bsp / .rmf)...", "", False, on)[0]:
-                self._open("Create from .bsp / .rmf (a whole new map from a CS 1.6 map)")
+            if imgui.menu_item("New map from CS 1.6 (.bsp / .rmf / .map)...", "", False, on)[0]:
+                self._open("Create from .bsp / .rmf / .map (a whole new map from a CS 1.6 map)")
             if imgui.menu_item("Map preview 256x256...", "", False, on)[0]:
                 self.show_prev = True
             if imgui.menu_item("Torrente, el juego folder...", "", False, True)[0]:
@@ -1413,6 +1423,11 @@ class Editor(ToolPanels):
                 pz = pick_file("Map zip", [("Zip", "*.zip"), (tr("All files"), "*.*")])
                 if pz:
                     self._try(st.install_map_zip, pz)
+            if imgui.menu_item("Repackage VPK", "", False, True)[0]:
+                self._try(st.repack, self.vpk_out)
+            if imgui.menu_item("Server DLLs of all the maps...", "", False, True)[0]:
+                self._srv_found = self._try(st.custom_mode_dlls_of_all_maps) or []
+                self.pending_popup = "serverdlls"
             if imgui.menu_item("Save, pack and play in the game", "", False, on)[0]:
                 self._try(self.play_in_game)
             if imgui.menu_item("Screenshot (full resolution)", "F12", False, on)[0]:
@@ -1502,7 +1517,8 @@ class Editor(ToolPanels):
         st = self.state
         if self.pending_popup:
             imgui.open_popup({"saveas": "Save scene as", "export": "Export map", "problems": "Cannot save yet",
-                              "exit": "Unsaved changes", "rename": "Rename map", "about": "About VToyEditor Plus+"}
+                              "exit": "Unsaved changes", "rename": "Rename map", "about": "About VToyEditor Plus+",
+                              "serverdlls": "Server DLLs"}
                              [self.pending_popup])
             self.pending_popup = ""
         if imgui.begin_popup("Save scene as"):
@@ -1533,6 +1549,30 @@ class Editor(ToolPanels):
                     self.log(f"rename failed: {e}")
             imgui.same_line()
             if imgui.button("Cancel"):
+                imgui.close_current_popup()
+            imgui.end_popup()
+        if imgui.begin_popup("Server DLLs"):
+            found = list(getattr(self, "_srv_found", []) or [])
+            if not found:
+                imgui.text("No map of the game uses a mode DLL of its own: there is nothing to copy.")
+            else:
+                imgui.text(tr("{0} maps use a mode DLL of their own:").replace("{0}", str(len(found))))
+                imgui.begin_child("##srvlist", V2(560, min(260, 22 * len(found) + 8)))
+                for sc, name, path in found:
+                    imgui.text(f"{sc}  ->  {name}")
+                    if not path:
+                        imgui.same_line()
+                        imgui.text_colored(V4(1, .5, .3, 1), tr("(not found)"))
+                imgui.end_child()
+                imgui.text_wrapped(tr("Save their server copies (they use vtServer instead of vtKernel, for a dedicated "
+                                      "server) in the serverdll folder of the export folder? The DLLs of the game stay "
+                                      "as they are."))
+                imgui.text_disabled(st.server_dll_dir())
+                if imgui.button("Save them all in serverdll"):
+                    self._try(st.save_server_dlls_of_all_maps, found)
+                    imgui.close_current_popup()
+                imgui.same_line()
+            if imgui.button("Cancel##srv"):
                 imgui.close_current_popup()
             imgui.end_popup()
         if imgui.begin_popup("Export map"):
@@ -2186,6 +2226,16 @@ class Editor(ToolPanels):
                 self.load(self.sel_scene)
                 imgui.end()
                 return
+        fkey = (st.scene_name, id(st.opt), getattr(self, "_lmbsp_for", None), len(getattr(st.opt, "meshes", []) or []))
+        if getattr(self, "_fromcs_key", None) != fkey:     # (read once per map, not every frame)
+            self._fromcs_key = fkey
+            try:
+                self._fromcs = st.opt is not None and st.from_cs_map()
+            except Exception:
+                self._fromcs = False
+        from_cs = self._fromcs
+        if from_cs and self._header("CS light (map made from a .bsp / .rmf / .map)", False):
+            self.cs_light_block()
         self.sec_map_mesh()
         if self._header("Map file backups (.bak)", False):
             imgui.text_wrapped("Maps keep their own .opt / .hm when saved. A shared file that an older version changed can be "
@@ -2943,6 +2993,11 @@ class Editor(ToolPanels):
                 self.log(f"flag bases failed: {e!r}")
         if imgui.button("Use mp_CaptureTheFlag.dll"):
             self.log(st.use_standard_mode_dll())
+        if imgui.button("Handrails: collision only where you see them##twinrail"):
+            self._try(st.fix_twin_rails)
+        imgui.text_wrapped(tr("For maps made before v1.0.22: the handrails of the ramps had one tall box round them, an "
+                              "invisible wall up to 1.3 m over the rail that stopped bullets. Each rail gets boxes as high "
+                              "as the railing you see, following the slope."))
         try:
             self.bridges_ui()
         except Exception as e:

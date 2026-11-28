@@ -24,6 +24,13 @@ MODES: Dict[str, Tuple[str, str, str]] = {
     "DO": ("Destroy the target", "mp_DestroyTheTarget.dll", "mp_do_"),
     "B": ("Capture the flag", "mp_CaptureTheFlag.dll", "mp_b_"),
 }
+# every main module the game's own scenes name (demo.vpk): a scene naming another one uses a DLL made for it (a copy
+# the editor made, or a map from someone else) - those are the "custom" mode DLLs
+STOCK_MODE_DLLS = frozenset(n.lower() for n in (
+    "mp_deathMatch.dll", "mp_deathMatchTeam.dll", "mp_DestroyTheTarget.dll", "mp_CaptureTheFlag.dll",
+    "mp_CaptureChucrch.dll", "mp_deathMarb.dll", "mp_CaptureThehall.dll", "mp_DestroyTheMarbMO.dll",
+    "mp_DestroyGaraje.dll", "mp_DestroyVertigo.dll", "mp_deathMatchChalet.dll", "mp_DestroyAlmacen.dll",
+    "mp_DestroyLoveboat.dll", "mp_CaptureLoveboat.dll", "mp_DestroyTheghotic.dll", "mp_DestroyTheMArb.dll"))
 MIN_STARTS = {"DM": 8, "DMT": 8, "B": 8, "DO": 16}
 MEDIKIT = {"big": ("nfos/ITEM_Medikit.NFO", 50), "small": ("nfos/ITEM_MiniMedikit.NFO", 25)}
 FLAG_TEAMS = {0: "bandera_amarilla", 1: "bandera_roja"}

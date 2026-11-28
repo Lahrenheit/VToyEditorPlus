@@ -491,6 +491,53 @@ class MorePanels:
         r["_boxes"] = out
 
     # ------------------------------------------------------------------------------ 9. textures
+    def cs_light_block(self) -> None:
+        """The light of a CS map: show it, add it from the .bsp, take it off (Textures panel and DEBUG window)."""
+        st = self.state
+        imgui.text("The light of a CS map (its lightmaps: sun, shadows)")
+        try:
+            from .. import lightmap as _lm
+            n_lit = _lm.lit_meshes(st.opt) if st.opt is not None else 0
+        except Exception:
+            n_lit = 0
+        imgui.text(tr("This map: {0}").replace("{0}", tr("{0} meshes with the CS light").replace("{0}", str(n_lit))
+                                                if n_lit else tr("no CS light")))
+        ch, v = ui.checkbox("show the CS light in the editor (as the game draws it)##lm",
+                            bool(getattr(self.gl, "show_lightmaps", True)))
+        if ch:
+            self.gl.show_lightmaps = bool(v)
+        key = st.map_stem() if st.opt is not None else ""
+        if getattr(self, "_lmbsp_for", None) != key or not hasattr(self, "tex_lmbsp"):
+            self._lmbsp_for = key                     # another map: its own .bsp (remembered per map)
+            self.tex_lmbsp = st.cs_bsp_path() if st.opt is not None else ""
+        src = st.cs_source() if st.opt is not None else ""
+        if src:
+            imgui.text_disabled(tr("made from: {0}").replace("{0}", src))
+            if not src.lower().endswith(".bsp"):
+                imgui.text_disabled("The light is in the compiled map: pick the .bsp made from that .rmf / .map.")
+        _, self.tex_lmbsp = ui.input_text("the .bsp this map was made from##lm", self.tex_lmbsp)
+        imgui.same_line()
+        if imgui.small_button("...##lmbsp"):
+            from .editor import pick_file
+            got = pick_file("Counter-Strike / Half-Life map", [("CS 1.6 map", "*.bsp")])
+            if got:
+                self.tex_lmbsp = got
+        if imgui.button("Add the light of the .bsp (sun, shadows)##lm") and self.tex_lmbsp.strip():
+            path = self.tex_lmbsp.strip().strip('"')
+            if self._try(st.bsp_light, path):
+                st.remember_cs_source(path)
+            self.rebake()
+        if n_lit:
+            imgui.same_line()
+            if imgui.button("Take the CS light off##lm"):
+                self._try(st.remove_bsp_light)
+                self.rebake()
+        imgui.text_wrapped(tr("The map is saved as it is shown: with the CS light (save) or without it (take it off, "
+                              "save). For a map made from a CS map whose walls look flat grey (de_dust2_cs2, "
+                              "de_mirage_cs2): in CS the colour of those walls comes from the map's light. Its lightmaps "
+                              "become a second texture of each mesh (drawn x 2 by the game, like its own glow textures); "
+                              "its models (cars, palm trees, crates) take the light of the floor under them, as in CS."))
+
     def sec_textures(self) -> None:
         st = self.state
         if not self._header("Textures: search / replace", False):
@@ -527,49 +574,7 @@ class MorePanels:
                               "below, its bottom lying on the pool's floor (the same plane: it flickers) and its sides "
                               "under the water. Only the top stays (seen from both sides); the collision is the same."))
         imgui.separator()
-        imgui.text("The light of a CS map (its lightmaps: sun, shadows)")
-        try:
-            from .. import lightmap as _lm
-            n_lit = _lm.lit_meshes(st.opt) if st.opt is not None else 0
-        except Exception:
-            n_lit = 0
-        imgui.text(tr("This map: {0}").replace("{0}", tr("{0} meshes with the CS light").replace("{0}", str(n_lit))
-                                                if n_lit else tr("no CS light")))
-        ch, v = ui.checkbox("show the CS light in the editor (as the game draws it)##lm",
-                            bool(getattr(self.gl, "show_lightmaps", True)))
-        if ch:
-            self.gl.show_lightmaps = bool(v)
-        if not hasattr(self, "tex_lmbsp"):
-            from .. import settings as _settings
-            self.tex_lmbsp = str((_settings.get("bsp_of_map", {}) or {}).get(st.map_stem() if st.opt is not None else "", ""))
-        _, self.tex_lmbsp = ui.input_text("the .bsp this map was made from##lm", self.tex_lmbsp)
-        imgui.same_line()
-        if imgui.small_button("...##lmbsp"):
-            from .editor import pick_file
-            got = pick_file("Counter-Strike / Half-Life map", [("CS 1.6 map", "*.bsp")])
-            if got:
-                self.tex_lmbsp = got
-        if imgui.button("Add the light of the .bsp (sun, shadows)##lm") and self.tex_lmbsp.strip():
-            path = self.tex_lmbsp.strip().strip('"')
-            if self._try(st.bsp_light, path):
-                try:
-                    from .. import settings as _settings
-                    d = dict(_settings.get("bsp_of_map", {}) or {})
-                    d[st.map_stem()] = path
-                    _settings.set("bsp_of_map", d)
-                except Exception:
-                    pass
-            self.rebake()
-        if n_lit:
-            imgui.same_line()
-            if imgui.button("Take the CS light off##lm"):
-                self._try(st.remove_bsp_light)
-                self.rebake()
-        imgui.text_wrapped(tr("The map is saved as it is shown: with the CS light (save) or without it (take it off, "
-                              "save). For a map made from a CS map whose walls look flat grey (de_dust2_cs2, "
-                              "de_mirage_cs2): in CS the colour of those walls comes from the map's light. Its lightmaps "
-                              "become a second texture of each mesh (drawn x 2 by the game, like its own glow textures); "
-                              "its models (cars, palm trees, crates) take the light of the floor under them, as in CS."))
+        self.cs_light_block()
         if imgui.button("Walls with no texture (see-through): draw again the faces of the .bsp missing##lmfill") \
                 and self.tex_lmbsp.strip():
             self._try(st.restore_bsp_faces, self.tex_lmbsp.strip().strip('"'))
@@ -964,24 +969,33 @@ class MorePanels:
     # ------------------------------------------------------------------------------ shapes (like a drawing program)
     SHAPE_LIST = (("box", "Box / cube / rectangle"), ("cylinder", "Cylinder (round column)"), ("cone", "Cone"),
                   ("ramp", "Ramp"), ("stairs", "Stairs"), ("pyramid", "Pyramid"), ("wall", "Wall"),
-                  ("disc", "Disc (round platform)"), ("polygon", "Outline by points A, B, C ... (raised)"),
+                  ("disc", "Disc (round platform)"),
+                  ("tube", "Tube, hollow and standing (chimney, silo, well)"),
+                  ("pipe", "Pipe lying down (a tunnel you walk through)"),
+                  ("half_pipe", "Half pipe (U channel)"), ("quarter_pipe", "Quarter pipe (curved ramp)"),
+                  ("arch", "Arch (wall with a round gate)"), ("doorway", "Wall with a door"),
+                  ("room", "Room / hut (walls, roof, door)"), ("dome", "Dome"), ("sphere", "Sphere / ball"),
+                  ("spiral", "Spiral staircase"), ("ring", "Ring / tyre lying down"), ("star", "Star (raised)"),
+                  ("podium", "Stepped pyramid / podium"), ("bridge", "Arched bridge"), ("roof", "Gable roof (wedge)"),
+                  ("polygon", "Outline by points A, B, C ... (raised)"),
                   ("rect", "Rectangle by 2 points (opposite corners)"), ("circle", "Circle by 2 points (centre, edge)"))
 
     def _cs_file_ui(self, b, tag: str) -> bool:
         """The CS map file of the importer / creator: path, browse, and what its textures need (the .wad files it names,
         found next to it or not, how many textures nobody has).  True when a readable map is chosen."""
         st = self.state
-        ch, v = ui.input_text("file (.bsp or .rmf)##" + tag, b["path"])
+        ch, v = ui.input_text("file (.bsp, .rmf or .map)##" + tag, b["path"])
         if ch:
             b["path"], b["rows"], b["err"], b["rep"] = v.strip().strip('"'), None, "", None
         if imgui.button("Browse...##" + tag):
             from .editor import pick_file
-            pth = pick_file("Counter-Strike / Half-Life map", [("CS 1.6 map", "*.bsp *.rmf"), ("BSP", "*.bsp"),
-                                                               ("Hammer RMF", "*.rmf"), (tr("All files"), "*.*")])
+            pth = pick_file("Counter-Strike / Half-Life map", [("CS 1.6 map", "*.bsp *.rmf *.map"), ("BSP", "*.bsp"),
+                                                               ("Hammer RMF", "*.rmf"), ("Hammer / J.A.C.K. MAP", "*.map"),
+                                                               (tr("All files"), "*.*")])
             if pth:
                 b["path"], b["rows"], b["err"], b["rep"] = pth, None, "", None
         if not b["path"] or not os.path.isfile(b["path"]):
-            imgui.text_disabled("A compiled map (.bsp) or a Hammer map (.rmf) of Counter-Strike 1.6 / Half-Life.")
+            imgui.text_disabled("A compiled map (.bsp) or a Hammer map (.rmf / .map) of Counter-Strike 1.6 / Half-Life.")
             return False
         wads = [w for w in b["wads"].split(";") if w.strip()]
         key = (b["path"], tuple(wads))
@@ -1035,9 +1049,9 @@ class MorePanels:
         return True
 
     def sec_bsp(self) -> None:
-        """A Counter-Strike 1.6 / Half-Life map (.bsp / .rmf) laid into this map."""
+        """A Counter-Strike 1.6 / Half-Life map (.bsp / .rmf / .map) laid into this map."""
         st = self.state
-        if not self._header("Import a Counter-Strike 1.6 map (.bsp / .rmf)", False):
+        if not self._header("Import a Counter-Strike 1.6 map (.bsp / .rmf / .map)", False):
             return
         b = self.bsp
         if not self._cs_file_ui(b, "bsp"):
@@ -1136,12 +1150,12 @@ class MorePanels:
         imgui.separator()
         if imgui.button("A whole new map from it...##bsp"):
             self.csnew["path"], self.csnew["wads"], self.csnew["rep"] = b["path"], b["wads"], None
-            self._open("Create from .bsp / .rmf (a whole new map from a CS 1.6 map)")
+            self._open("Create from .bsp / .rmf / .map (a whole new map from a CS 1.6 map)")
 
     def sec_cscreate(self) -> None:
         """A whole new map from a Counter-Strike 1.6 map: its geometry, textures, collision, start points and the mode."""
         st = self.state
-        if not self._header("Create from .bsp / .rmf (a whole new map from a CS 1.6 map)", False):
+        if not self._header("Create from .bsp / .rmf / .map (a whole new map from a CS 1.6 map)", False):
             return
         c = self.csnew
         imgui.text_wrapped(tr("A new map of the game made from a Counter-Strike 1.6 map: at real size, with its own textures, "
@@ -1247,6 +1261,18 @@ class MorePanels:
             self._wx_thunder = int(w["thunder"])
             self._wx_rainvol = int(w["rain_vol"])
         w = self._wx
+        modes = [("", tr("this map's mode DLL ({0})").replace("{0}", w["dll"] or "?")),
+                 ("DM", tr("Deathmatch") + " (mp_deathMatch)"), ("DMT", tr("Team deathmatch") + " (mp_deathMatchTeam)"),
+                 ("B", tr("Capture the flag") + " (mp_CaptureTheFlag)"),
+                 ("DO", tr("Destroy the target") + " (mp_DestroyTheTarget)")]
+        _, self._wx_mode = ui.combo("put the rain code into the mode DLL of##wxmode",
+                                    int(getattr(self, "_wx_mode", 0)), [m[1] for m in modes])
+        code = modes[int(self._wx_mode)][0]
+        if code:
+            imgui.text_wrapped(tr("Each mode DLL makes the rain its own way (destroy the target: the editor's own shower; "
+                                  "deathmatch, teams, flags: Marbella's rain, set to this map). The map then plays in "
+                                  "that mode: check its start points, flags or bomb zones."))
+            w = dict(w, can=True, kind="DO" if code == "DO" else "other", dll=modes[int(self._wx_mode)][1])
         if not w["can"]:
             imgui.text_wrapped(tr("The map's mode DLL ({0}) cannot make rain. Rain comes from Marbella's shower: the "
                                   "destroy-the-target DLL (any DO map) and the DLLs that rain on Marbella / the church "
@@ -1283,7 +1309,8 @@ class MorePanels:
                                     "groups chosen for the map stay.")
             if imgui.button("Apply the weather to this map##wx"):
                 self._try(st.make_weather_dll, bool(self._wx_rain), bool(self._wx_storm), bool(self._wx_splash),
-                          int(self._wx_thunder) if self._wx_storm else 100, int(self._wx_rainvol))
+                          int(self._wx_thunder) if self._wx_storm else 100, int(self._wx_rainvol), code)
+                self._wx_mode = 0
                 self._wx_key = self._bz_key = self._bomb_key = self._do_old_key = None
         if imgui.button("Storm look (cielo_war sky + dark fog)##wx"):
             self._try(st.storm_preset)
@@ -1490,6 +1517,10 @@ class MorePanels:
             k = self.SHAPE_LIST[i][0]
             if k in shapes.DEFAULT_SIZE:
                 p["size"] = list(shapes.DEFAULT_SIZE[k])
+            p["sides"] = shapes.DEFAULT_SIDES.get(k, 16)
+            p["steps"] = shapes.DEFAULT_STEPS.get(k, 8)
+            p["thick"] = shapes.DEFAULT_THICK.get(k, 20.0)
+        p.setdefault("thick", 20.0)
         kind = self.SHAPE_LIST[p["kind"]][0]
         by_points = kind in shapes.POINT_KINDS
         if by_points:
@@ -1505,10 +1536,27 @@ class MorePanels:
         else:
             _, p["size"] = ui.drag_float3("width / height / depth##shp", p["size"], 2.0)
             _, p["yaw"] = ui.drag_float("turn (degrees)##shp", p["yaw"], 1.0, -360.0, 360.0)
-            if kind in ("cylinder", "cone", "disc"):
+            if kind == "star":
+                _, p["sides"] = ui.drag_float("points of the star##shp", float(p["sides"]), 1.0, 3.0, 24.0)
+            elif kind in shapes.SIDES_KINDS:
                 _, p["sides"] = ui.drag_float("sides (more = rounder)##shp", float(p["sides"]), 1.0, 3.0, 96.0)
-            if kind == "stairs":
+            if kind in shapes.STEPS_KINDS:
                 _, p["steps"] = ui.drag_float("steps##shp", float(p["steps"]), 1.0, 1.0, 64.0)
+            if kind in shapes.THICK_KINDS:
+                lab = {"arch": "pillar width##shp", "spiral": "column radius##shp", "bridge": "deck thickness##shp"}.get(
+                    kind, "wall thickness##shp")
+                _, p["thick"] = ui.drag_float(lab, float(p["thick"]), 1.0, 2.0, 500.0)
+            hint = {"pipe": "Width and height: its round section; depth: its length. The inside is walked on (no boxes).",
+                    "half_pipe": "Width: from lip to lip; height: its depth; depth: its length.",
+                    "quarter_pipe": "It rises towards its depth: flat at the front, upright at the back.",
+                    "arch": "Depth: the thickness of the wall. The gate is the width minus both pillars.",
+                    "doorway": "The door is 1.2 x 2.2 m (smaller in a small wall), in the middle.",
+                    "room": "The door is at the front (where the turn points to with 0 degrees: -depth).",
+                    "spiral": "One full turn; each step rises height / steps (keep it under ~30).",
+                    "ring": "Height: the thickness of the ring.",
+                    "bridge": "It goes along its depth, its ends on the floor; height: the top of the arch."}.get(kind)
+            if hint:
+                imgui.text_disabled(tr(hint))
             if imgui.button("Put it where the view looks##shp") or self.shape_at is None:
                 self.shape_at = np.asarray(self.here_point(False), np.float64)
             imgui.same_line()
@@ -1522,9 +1570,10 @@ class MorePanels:
         _, p["preview"] = ui.checkbox("preview in the view (yellow lines)##shp", p["preview"])
         args = dict(kind=kind, size=[max(1.0, float(v)) for v in p["size"]], at=self.shape_at, yaw=float(p["yaw"]),
                     sides=int(p["sides"]), steps=int(p["steps"]), points=[q.copy() for q in self.meas] if by_points else None,
-                    height=float(p["height"]))
+                    height=float(p["height"]), thick=float(p["thick"]))
         key = repr((args["kind"], args["size"], None if args["at"] is None else np.round(args["at"], 1).tolist(), args["yaw"],
-                    args["sides"], args["steps"], [np.round(q, 1).tolist() for q in (args["points"] or [])], args["height"]))
+                    args["sides"], args["steps"], [np.round(q, 1).tolist() for q in (args["points"] or [])], args["height"],
+                    args["thick"]))
         if key != self._shape_key:
             self._shape_key = key
             try:
@@ -1537,8 +1586,9 @@ class MorePanels:
             imgui.text_colored(_V4(1.0, 0.7, 0.3, 1), tr(self._shape_err))
         if imgui.button("Create##shp") and self._shape_edges is not None:
             self._try(st.add_shape, args["kind"], args["size"], args["at"], args["yaw"], p["tex"].strip(), p["tile"], p["col"],
-                      args["sides"], args["steps"], args["points"], args["height"])
+                      args["sides"], args["steps"], args["points"], args["height"], args["thick"])
             self._col_key = None
-        imgui.text_disabled("Ramp, stairs, cone and pyramid get only floor faces (you walk up them); the rest also collision "
-                            "boxes. After creating it, it is selected: move / turn / scale it like any mesh, its collision "
-                            "goes with it.")
+        imgui.text_disabled("Ramp, stairs, cone, pyramid, pipes, dome, spiral, ring, podium, bridge and roof get only floor "
+                            "faces (you walk up or through them); tube, arch, doorway and room get boxes round their hollow; "
+                            "the rest boxes that fit them. After creating it, it is selected: move / turn / scale it like any "
+                            "mesh, its collision goes with it.")

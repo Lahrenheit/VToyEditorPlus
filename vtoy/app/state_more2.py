@@ -802,27 +802,29 @@ class ModelDetailOps:
 
 # ====================================================================================== shapes (like a drawing program)
 class ShapeOps:
-    NO_BOX = ("ramp", "stairs", "cone", "pyramid")          # climbed on: only floor / wall faces, a box would be a wall
+    from ..shapes import CLIMB as NO_BOX                    # climbed on / walked through: only floor / wall faces
 
     def shape_faces(self, kind: str, size=None, at=None, yaw: float = 0.0, sides: int = 16, steps: int = 8,
-                    points=None, height: float = 200.0):
+                    points=None, height: float = 200.0, thick=None):
         """The faces of a shape (engine): a ready-made one at ``at``, or one drawn by ``points`` (polygon / rect / circle)."""
         from .. import shapes
         if kind in shapes.POINT_KINDS:
             return shapes.from_points(kind, points or [], height, sides)
         if at is None:
             raise ValueError("no place for the shape")
-        return shapes.faces(kind, size or shapes.DEFAULT_SIZE[kind], at, yaw, sides, steps)
+        th = shapes.DEFAULT_THICK.get(kind, 20.0) if thick is None else float(thick)
+        return shapes.faces(kind, size or shapes.DEFAULT_SIZE[kind], at, yaw, sides, steps, th)
 
     def add_shape(self, kind: str, size=None, at=None, yaw: float = 0.0, texture: str = "tablones.tex", tile: float = 128.0,
-                  collision: bool = True, sides: int = 16, steps: int = 8, points=None, height: float = 200.0) -> str:
-        """A textured shape (box, cylinder, cone, ramp, stairs, pyramid, wall, disc, or drawn by points) added to the map as
-        a mesh; with ``collision`` it is solid: collision boxes that follow it (not for the ones you climb: ramp, stairs,
-        cone, pyramid) and floor / wall faces of the height map on every face but the bottom."""
+                  collision: bool = True, sides: int = 16, steps: int = 8, points=None, height: float = 200.0,
+                  thick=None) -> str:
+        """A textured shape (shapes.KINDS, or drawn by points) added to the map as a mesh; with ``collision`` it is solid:
+        collision boxes (fitted to it; laid round the hollow of a tube, arch, doorway or room; none for the ones you climb
+        or walk through: shapes.CLIMB) and floor / wall faces of the height map on every face but the bottom."""
         from .. import hmcopy, meshbox, regioncopy, shapes, solids
         from ..opt import translate_mesh
         from .state import Selection
-        fs = self.shape_faces(kind, size, at, yaw, sides, steps, points, height)
+        fs = self.shape_faces(kind, size, at, yaw, sides, steps, points, height, thick)
         if not fs:
             raise ValueError("the shape has no faces")
         tex = (texture or "").strip()
@@ -838,7 +840,14 @@ class ShapeOps:
         nb = nf = 0
         if collision and not self.opt.old_format:
             tris = shapes.triangles(fs)
-            if kind not in self.NO_BOX:
+            th = shapes.DEFAULT_THICK.get(kind, 20.0) if thick is None else float(thick)
+            laid = (shapes.boxes(kind, size or shapes.DEFAULT_SIZE[kind], at, yaw, sides, steps, th)
+                    if kind in shapes.KINDS else None)
+            if laid is not None:
+                for c, h, R in laid:
+                    regioncopy.add_box(self.opt, c, h, R)
+                    nb += 1
+            elif kind not in self.NO_BOX:
                 for c, h, R in meshbox.fit(tris, thickness=8.0):
                     regioncopy.add_box(self.opt, c, h, R)
                     nb += 1
@@ -883,22 +892,72 @@ class BspOps:
                     pass
         return pool
 
+    # ------------------------------------------------------------------ which CS map this map came from
+    def remember_cs_source(self, path: str) -> None:
+        """Note (in the editor's settings, per map) the .bsp / .rmf / .map this map was made from or lit with."""
+        from .. import settings as _settings
+        if not path or self.scene is None:
+            return
+        try:
+            stem = self.map_stem()
+            d = dict(_settings.get("cs_source_of_map", {}) or {})
+            d[stem] = os.path.abspath(path)
+            _settings.set("cs_source_of_map", d)
+            if path.lower().endswith(".bsp"):
+                b = dict(_settings.get("bsp_of_map", {}) or {})
+                b[stem] = os.path.abspath(path)
+                _settings.set("bsp_of_map", b)
+        except Exception:
+            pass
+
+    def cs_source(self) -> str:
+        """The .bsp / .rmf / .map this map was made from ('' when not known)."""
+        from .. import settings as _settings
+        if self.scene is None:
+            return ""
+        stem = self.map_stem()
+        return str((_settings.get("cs_source_of_map", {}) or {}).get(stem, "")
+                   or (_settings.get("bsp_of_map", {}) or {}).get(stem, ""))
+
+    def cs_bsp_path(self) -> str:
+        """The .bsp to take this map's CS light from: the one remembered, or the made-from file when it is a .bsp."""
+        from .. import settings as _settings
+        if self.scene is None:
+            return ""
+        b = str((_settings.get("bsp_of_map", {}) or {}).get(self.map_stem(), ""))
+        if b:
+            return b
+        src = self.cs_source()
+        return src if src.lower().endswith(".bsp") else ""
+
+    def from_cs_map(self) -> bool:
+        """Was this map made from a CS map (.bsp / .rmf / .map), or does it carry the light of one?"""
+        if self.cs_source():
+            return True
+        try:
+            from .. import lightmap
+            return bool(self.opt is not None and lightmap.lit_meshes(self.opt))
+        except Exception:
+            return False
+
     def cs_map(self, path: str, wads=()):
         """The Counter-Strike / Half-Life map at ``path`` as a compiled map (bsp.BspMap): a .bsp as it is, a Hammer .rmf
         turned into one (its texture sizes come from the .wad files given).  Kept while the file does not change."""
         from ..bsp import BspMap
-        key = (os.path.abspath(path), os.path.getmtime(path), tuple(wads or ()) if path.lower().endswith(".rmf") else ())
+        src = path.lower().endswith((".rmf", ".map"))
+        key = (os.path.abspath(path), os.path.getmtime(path), tuple(wads or ()) if src else ())
         got = getattr(self, "_cs_map_cache", None)
         if got is not None and got[0] == key:
             return got[1]
-        if path.lower().endswith(".rmf"):
-            from .. import rmf
+        if src:
+            from .. import mapfile, rmf
             pool = self._wad_pool(wads)
 
             def sizes(n):
                 m = pool.get(n.lower())
                 return (m.width, m.height) if m is not None else (64, 64)
-            b = rmf.to_bsp_like(rmf.RmfMap.load(path), sizes)
+            rm = mapfile.load(path) if path.lower().endswith(".map") else rmf.RmfMap.load(path)
+            b = rmf.to_bsp_like(rm, sizes)
         else:
             b = BspMap.load(path)
         self._cs_map_cache = (key, b)
@@ -1500,7 +1559,7 @@ class BspOps:
         if self.opt is None:
             raise ValueError("open a map first")
         if not str(path).lower().endswith(".bsp"):
-            raise ValueError("the light is in the compiled map (.bsp), not in a Hammer .rmf")
+            raise ValueError("the light is in the compiled map (.bsp), not in a Hammer .rmf / .map")
         b = self.cs_map(path)
         pl = plan if plan is not None else lightmap.find_plan(b, self.opt)
         if undo:
@@ -1826,6 +1885,7 @@ class BspOps:
             extra += (f" | {cv.props} models (.mdl) placed, {cv.prop_boxes} of them solid"
                       + (f"; not found: {', '.join(prop_missing[:6])}" + (" ..." if len(prop_missing) > 6 else "")
                          if prop_missing else ""))
+        self.remember_cs_source(path)
         return (f"{os.path.basename(path)}: {nm} meshes ({len(cv.textures)} textures), {nb} collision boxes, "
                 f"{nf} floor / wall faces"
                 + (f", {ns} start points (team 0: {teams.get(0, 0)}, team 1: {teams.get(1, 0)})" if ns else "")
@@ -1988,6 +2048,7 @@ class NewMapOps:
         self.dirty_scene = True
         self.save_map()
         self.save_scene()
+        self.remember_cs_source(path)
         return " | ".join(m for m in msgs if m)
 
     def _mip_to_tex(self, m, name: str, alpha=None) -> str:
@@ -2284,7 +2345,7 @@ class NewMapOps:
             elif dllpatch.can_have_weather(d):
                 out.update(kind="other", can=True)
                 m = (dllpatch.weather_rain_map(d) or "").lower()
-                out["rain"] = m == "?" or m == f"nfos\\{self.map_stem()}.opt".lower()
+                out["rain"] = m == "?" or m == self.rain_map_name().lower()
                 out["storm"] = not dllpatch.weather_calm(d)
             out["thunder"], out["rain_vol"] = dllpatch.shower_volumes(d)
         except (ValueError, struct.error):
@@ -2292,16 +2353,24 @@ class NewMapOps:
         return out
 
     def make_weather_dll(self, rain: bool = True, storm: bool = True, splash: bool = False, thunder: int = 100,
-                         rain_vol: int = 100) -> str:
+                         rain_vol: int = 100, mode: str = "") -> str:
         """Rain on THIS map, in any mode: Marbella's shower with its storm (``storm``: lightning flashes and thunder) or
         calm rain, its thunder / rain at ``thunder`` / ``rain_vol`` % (quieter copies of the game's sounds, for this map
         only).  Destroy the target: the map's DO copy makes the shower itself (bomb zones and bomb time stay; ``splash``:
         the drops splash round the player).  Deathmatch / team deathmatch / flags: a copy of the mode DLL that rains on
         this map (it rained only on Marbella / the church), its storm made calm / quieter by a small hook after its
-        AddShower.  The weapon groups chosen for the map stay; the game's DLLs and sounds are never modified."""
-        from .. import dllpatch
+        AddShower.  The weapon groups chosen for the map stay; the game's DLLs and sounds are never modified.
+        ``mode`` (DM / DMT / B / DO): the rain goes into a copy of the game's DLL of that mode instead of the map's own
+        mode DLL - the map then plays in that mode."""
+        from .. import dllpatch, gamemode
         from ..binutil import VStr
         src = self.mode_dll_source()
+        changed = ""
+        if mode and mode in gamemode.MODES and gamemode.mode_of(self.scene) != mode:
+            src = self.find_game_dll(gamemode.MODES[mode][1])
+            if not src:
+                raise ValueError(f"the game's {gamemode.MODES[mode][1]} was not found: pick the game folder")
+            changed = gamemode.MODES[mode][0]
         if not src or not os.path.isfile(src):
             raise ValueError("the mode DLL was not found: pick it in the game folder")
         d = open(src, "rb").read()
@@ -2329,19 +2398,28 @@ class NewMapOps:
             if thunder < 100 or rain_vol < 100:
                 what += f"; thunder at {int(thunder)} %, rain at {int(rain_vol)} % (" + \
                         ", ".join(os.path.basename(n) for n in sounds if n) + " - they go with the map's zip)"
-        return (f"{name}: {what}. Copy it into the game folder (next to {base}.dll) on the server and on every player's "
-                f"PC - save the scene")
+        if changed:
+            what += f"; the map now plays as {changed} (check its start points, flags or bomb zones)"
+        return (f"{name}: {what}. Copy it into the game folder (next to {base}.dll) on every player's PC, and its server "
+                f"copy (serverdll/{name}) on the server - save the scene")
 
     def _weather_other(self, data: bytes):
         """(rain, storm, sounds, volumes) of a DM / DMT / CTF copy made here, or None (it does not rain on this map)."""
         from .. import dllpatch
         try:
             m = (dllpatch.weather_rain_map(data) or "").lower()
-            if not (m == "?" or m == f"nfos\\{self.map_stem()}.opt".lower()):
+            if not (m == "?" or m == self.rain_map_name().lower()):
                 return None
             return True, not dllpatch.weather_calm(data), dllpatch.shower_sounds(data), dllpatch.shower_volumes(data)
         except (ValueError, struct.error):
             return None
+
+    def rain_map_name(self) -> str:
+        """The map name a DM / DMT / CTF mode DLL compares to make it rain: the scene's map file exactly as the scene
+        names it (``nfos\\mp_dm_mio.opt``).  The game compares byte for byte: a map whose .opt is not named like the
+        scene, or written with other capitals, got no rain when the editor wrote the scene's name."""
+        name = str(self.scene.map_name).rstrip("\0") if self.scene is not None else ""
+        return name or f"nfos\\{self.map_stem()}.opt"
 
     def _apply_weather_other(self, path: str, weather) -> None:
         """Rain on this map in the DM / DMT / CTF copy at ``path`` (made from the game's DLL)."""
@@ -2350,9 +2428,10 @@ class NewMapOps:
         if not rain:
             dllpatch.patch_weather(path, path, False, None)
             return
-        m = (dllpatch.weather_rain_map(open(path, "rb").read()) or "").lower()
-        if m != f"nfos\\{self.map_stem()}.opt".lower() and m != "?":
-            dllpatch.patch_map_name(path, path, f"nfos\\{self.map_stem()}.opt")
+        key = self.rain_map_name()
+        m = dllpatch.weather_rain_map(open(path, "rb").read()) or ""
+        if m != key and m != "?":                     # exactly (the game compares byte for byte, case too)
+            dllpatch.patch_map_name(path, path, key)
         dllpatch.patch_weather(path, path, not storm, sounds, vols)
 
     def _build_mode_dll(self, src: str, weather=None):
