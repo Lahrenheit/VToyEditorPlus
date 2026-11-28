@@ -294,9 +294,9 @@ def fig_screen(w):
                    strokeColor=None))
         d.add(String(xx + 3, my + mh - 26, tx, fontName="Body", fontSize=5.6, fillColor=colors.white))
         xx += tw + 3
-    for k, tx in enumerate(t(("Mapa nuevo desde cero", "Crear desde .bsp / .rmf", "Formas", "Crear sólido"),
-                             ("New map from zero", "Create from .bsp / .rmf", "Shapes", "Create solid"),
-                             ("Mapa novo do zero", "Criar a partir de .bsp / .rmf", "Formas", "Criar sólido"))):
+    for k, tx in enumerate(t(("Mapa nuevo desde cero", "Crear desde .bsp / .rmf / .map", "Formas", "Crear sólido"),
+                             ("New map from zero", "Create from .bsp / .rmf / .map", "Shapes", "Create solid"),
+                             ("Mapa novo do zero", "Criar a partir de .bsp / .rmf / .map", "Formas", "Criar sólido"))):
         d.add(String(mx + 6, my + mh - 42 - k * 11, "\u25b8 " + tx, fontName="Sym", fontSize=6, fillColor=colors.HexColor("#d1d5db")))
 
     def tag(x, y, n):
@@ -914,8 +914,8 @@ def content(st, W, version):
     H2(t("El menú de arriba", "The menu bar", "O menu de cima"))
     T([t("Menú", "Menu", "Menu"), t("Opciones", "Items", "Opções")],
       t([[M("Archivo"), "Guardar escena (y mapa editado) · Guardar escena como… · Exportar este mapa como .zip… · Mapa nuevo "
-          "desde CS 1.6 (.bsp / .rmf)… · Vista previa del mapa 256x256… · Carpeta de Torrente, el juego… · Instalar mapa desde "
-          "zip… · Guardar, empaquetar y probar en el juego · Captura de pantalla " + K("F12") + " · Abrir carpeta de capturas"],
+          "desde CS 1.6 (.bsp / .rmf / .map)… · Vista previa del mapa 256x256… · Carpeta de Torrente, el juego… · Instalar mapa desde "
+          "zip… · Reempaquetar VPK · DLL de servidor de todos los mapas… · Guardar, empaquetar y probar en el juego · Captura de pantalla " + K("F12") + " · Abrir carpeta de capturas"],
          [M("Editar"), "Deshacer " + K("Ctrl", "Z") + " · Rehacer " + K("Ctrl", "Y") + " · Copiar selección " + K("Q") +
           " · Eliminar selección " + K(KEY_DEL)],
          [M("Ver"), "Cielo, decals, niebla y colisión (cajas) · Ventana de partes del mapa · Ventana Herramientas del mapa · "
@@ -924,7 +924,7 @@ def content(st, W, version):
          [M("Configuración"), "Ver " + link("k_settings", "Configuración") + "."],
          [M("Ayuda"), "Manual de usuario (PDF) · Buscar versiones nuevas ahora · Acerca de"]],
         [[M("File"), "Save scene (and edited map) · Save scene as… · Export this map as .zip… · New map from CS 1.6 "
-          "(.bsp / .rmf)… · Map preview 256x256… · Torrente, el juego folder… · Install map from zip… · Save, pack and "
+          "(.bsp / .rmf / .map)… · Map preview 256x256… · Torrente, el juego folder… · Install map from zip… · Repackage VPK · Server DLLs of all the maps… · Save, pack and "
           "play in the game · Screenshot " + K("F12") + " · Open screenshots folder"],
          [M("Edit"), "Undo " + K("Ctrl", "Z") + " · Redo " + K("Ctrl", "Y") + " · Copy selection " + K("Q") +
           " · Delete selection " + K(KEY_DEL)],
@@ -934,8 +934,8 @@ def content(st, W, version):
          [M("Settings"), "See " + link("k_settings", "Settings") + "."],
          [M("Help"), "User manual (PDF) · Check for newer versions now · About"]],
         [[M("Arquivo"), "Salvar cena (e mapa editado) · Salvar cena como… · Exportar este mapa como .zip… · Mapa novo a "
-          "partir de CS 1.6 (.bsp / .rmf)… · Pré-visualização do mapa 256x256… · Pasta de Torrente, el juego… · Instalar "
-          "mapa de zip… · Salvar, empacotar e testar no jogo · Captura de tela " + K("F12") + " · Abrir pasta de capturas"],
+          "partir de CS 1.6 (.bsp / .rmf / .map)… · Pré-visualização do mapa 256x256… · Pasta de Torrente, el juego… · Instalar "
+          "mapa de zip… · Reempacotar VPK · DLLs de servidor de todos os mapas… · Salvar, empacotar e testar no jogo · Captura de tela " + K("F12") + " · Abrir pasta de capturas"],
          [M("Editar"), "Desfazer " + K("Ctrl", "Z") + " · Refazer " + K("Ctrl", "Y") + " · Copiar seleção " + K("Q") +
           " · Excluir seleção " + K(KEY_DEL)],
          [M("Exibir"), "Céu, decals, neblina e colisão (caixas) · Janela de partes do mapa · Janela Ferramentas do mapa · "
@@ -971,9 +971,12 @@ def content(st, W, version):
         t("Agregar, editar, ir a, duplicar y borrar, con candado y ojo.", "Add, edit, go to, duplicate and delete, with "
           "lock and eye.", "Adicionar, editar, ir para, duplicar e excluir, com cadeado e olho.")],
        [t("<b>Barcos gemelos</b>", "<b>Twin ships</b>", "<b>Navios gêmeos</b>"),
-        t("Las herramientas del mapa de los barcos (capturar la bandera 16 contra 16).",
-          "The tools of the ships map (capture the flag, 16 against 16).",
-          "As ferramentas do mapa dos navios (capturar a bandeira, 16 contra 16).")],
+        t("Las herramientas del mapa de los barcos (capturar la bandera 16 contra 16). <b>Barandas: colisión solo donde se "
+          "ven</b> arregla los mapas hechos antes de la v1.0.22, cuyas rampas frenaban las balas encima de la baranda.",
+          "The tools of the ships map (capture the flag, 16 against 16). <b>Handrails: collision only where you see them</b> "
+          "fixes maps made before v1.0.22, whose ramps stopped bullets over the railing.",
+          "As ferramentas do mapa dos navios (capturar a bandeira, 16 contra 16). <b>Corrimãos: colisão só onde se veem</b> "
+          "corrige os mapas feitos antes da v1.0.22, cujas rampas paravam as balas acima do corrimão.")],
        [t("<b>Clima: cielo / luna</b>", "<b>Weather: sky / moon</b>", "<b>Clima: céu / lua</b>"),
         t("El cielo (también desde un PNG), la luna y los presets de clima.",
           "The sky (also from a PNG), the moon and the weather presets.",
@@ -1252,6 +1255,18 @@ def content(st, W, version):
           "calm, and splashes on the floor. It uses a copy of the mode DLL for that map.",
           "<b>Chuva e tempestade</b> (" + M("Jogabilidade > Clima: chuva / tempestade") + "): chuva como a de Marbella, "
           "com trovões ou calma, e respingos no chão. Usa uma cópia da DLL do modo para esse mapa."),
+        t("<b>En qué DLL de modo va la lluvia</b>: cada modo la hace a su manera (Destruir el objetivo: la lluvia del "
+          "editor; Deathmatch, equipos y banderas: la de Marbella, puesta para este mapa por su " + C("map_name") + " exacto). "
+          "El selector <b>poner el código de lluvia en la DLL de modo de</b> deja elegir el modo; si no es el del mapa, el "
+          "mapa pasa a jugarse en ese modo: revisá sus puntos de inicio, banderas o zonas de bomba.",
+          "<b>Which mode DLL gets the rain</b>: each mode makes it its own way (Destroy the target: the editor's own rain; "
+          "Deathmatch, teams and flags: Marbella's, set to this map by its exact " + C("map_name") + "). The selector "
+          "<b>put the rain code into the mode DLL of</b> lets you choose the mode; if it is not the map's, the map then "
+          "plays in that mode: check its start points, flags or bomb zones.",
+          "<b>Em qual DLL de modo vai a chuva</b>: cada modo a faz do seu jeito (Destruir o alvo: a chuva do editor; "
+          "Deathmatch, equipes e bandeiras: a de Marbella, ajustada a este mapa pelo seu " + C("map_name") + " exato). O "
+          "seletor <b>colocar o código de chuva na DLL de modo de</b> deixa escolher o modo; se não for o do mapa, o mapa "
+          "passa a ser jogado nesse modo: confira os pontos de início, bandeiras ou zonas de bomba."),
         t("<b>Música</b>: el campo " + C("ambient_music") + ". El archivo va en la carpeta " + C("musica") + " del juego.",
           "<b>Music</b>: the " + C("ambient_music") + " field. The file goes in the game's " + C("musica") + " folder.",
           "<b>Música</b>: o campo " + C("ambient_music") + ". O arquivo vai na pasta " + C("musica") + " do jogo.")])
@@ -1271,7 +1286,7 @@ def content(st, W, version):
                                 "As seis categorias de ferramentas."))
     H2(t("Construir", "Build", "Construir"), "k_build")
     T(list(HT),
-      [[t("<b>Crear desde .bsp / .rmf</b>", "<b>Create from .bsp / .rmf</b>", "<b>Criar a partir de .bsp / .rmf</b>"),
+      [[t("<b>Crear desde .bsp / .rmf / .map</b>", "<b>Create from .bsp / .rmf / .map</b>", "<b>Criar a partir de .bsp / .rmf / .map</b>"),
         t("Un mapa nuevo entero a partir de un mapa de CS 1.6 (", "A whole new map from a CS 1.6 map (",
           "Um mapa novo inteiro a partir de um mapa do CS 1.6 (") + chap_link("c_cs", 8) + ")."],
        [t("<b>Mapa nuevo desde cero</b>", "<b>New map from zero</b>", "<b>Mapa novo do zero</b>"),
@@ -1280,12 +1295,20 @@ def content(st, W, version):
           "Chão e paredes com colisão, pontos de início, kits médicos e o que o modo precisa (") +
         link("c_zero", "7.5") + ")."],
        [t("<b>Formas</b>", "<b>Shapes</b>", "<b>Formas</b>"),
-        t("Caja, cilindro, cono, rampa, escalera, pirámide, pared, disco, o una forma dibujada por puntos. Se ven en vista "
-          "previa amarilla antes de crearlas y pueden llevar colisión.",
-          "Box, cylinder, cone, ramp, stairs, pyramid, wall, disc, or a shape drawn by points. A yellow preview shows them "
-          "before you create them, and they can have collision.",
-          "Caixa, cilindro, cone, rampa, escada, pirâmide, parede, disco, ou uma forma desenhada por pontos. Aparecem em "
-          "pré-visualização amarela antes de criar e podem ter colisão.")],
+        t("Caja, cilindro, cono, rampa, escalera, pirámide, pared, disco, tubo hueco, caño acostado (un túnel), half pipe, "
+          "quarter pipe, arco, pared con puerta, cuarto con techo y puerta, cúpula, esfera, escalera caracol, aro, estrella, "
+          "pirámide escalonada, puente arqueado, techo a dos aguas, o una forma dibujada por puntos. Se ven en vista previa "
+          "amarilla antes de crearlas y pueden llevar colisión: las huecas (tubo, arco, puerta, cuarto) llevan cajas alrededor "
+          "del hueco, así se puede pasar.",
+          "Box, cylinder, cone, ramp, stairs, pyramid, wall, disc, hollow tube, lying pipe (a tunnel), half pipe, quarter pipe, "
+          "arch, wall with a door, room with roof and door, dome, sphere, spiral staircase, ring, star, stepped pyramid, arched "
+          "bridge, gable roof, or a shape drawn by points. A yellow preview shows them before you create them, and they can "
+          "have collision: the hollow ones (tube, arch, door, room) get boxes round the hollow, so you can go through.",
+          "Caixa, cilindro, cone, rampa, escada, pirâmide, parede, disco, tubo oco, cano deitado (um túnel), half pipe, "
+          "quarter pipe, arco, parede com porta, quarto com teto e porta, cúpula, esfera, escada caracol, anel, estrela, "
+          "pirâmide escalonada, ponte arqueada, telhado de duas águas, ou uma forma desenhada por pontos. Aparecem em "
+          "pré-visualização amarela antes de criar e podem ter colisão: as ocas (tubo, arco, porta, quarto) levam caixas em "
+          "volta do vão, para poder passar.")],
        [t("<b>Importar un mapa de CS 1.6</b>", "<b>Import a Counter-Strike 1.6 map</b>", "<b>Importar um mapa de CS 1.6</b>"),
         t("Pone un " + C(".bsp") + " o " + C(".rmf") + " dentro del mapa abierto, en el lugar, la escala y el giro que "
           "elijas. Con <b>vaciar el lugar antes</b>, saca lo que había ahí.",
@@ -1656,9 +1679,9 @@ def content(st, W, version):
           "The " + C(".mdl") + " models (cars, palm trees, awnings) are looked for next to the map and placed as meshes.",
           "Os modelos " + C(".mdl") + " (carros, palmeiras, toldos) são procurados junto ao mapa e colocados como malhas.")])
     H2(t("Crear el mapa", "Creating the map", "Criar o mapa"), "k_csnew")
-    OL([t(M("Archivo > Mapa nuevo desde CS 1.6 (.bsp / .rmf)…") + " y elegí el archivo.",
-          M("File > New map from CS 1.6 (.bsp / .rmf)…") + " and pick the file.",
-          M("Arquivo > Mapa novo a partir de CS 1.6 (.bsp / .rmf)…") + " e escolha o arquivo."),
+    OL([t(M("Archivo > Mapa nuevo desde CS 1.6 (.bsp / .rmf / .map)…") + " y elegí el archivo.",
+          M("File > New map from CS 1.6 (.bsp / .rmf / .map)…") + " and pick the file.",
+          M("Arquivo > Mapa novo a partir de CS 1.6 (.bsp / .rmf / .map)…") + " e escolha o arquivo."),
         t("Cargá los " + C(".wad") + " que falten.", "Load any missing " + C(".wad") + ".",
           "Carregue os " + C(".wad") + " que faltarem."),
         t("Elegí el <b>modo</b> y el <b>nombre</b> (se propone " + C("mp_&lt;modo&gt;_&lt;mapa&gt;") + "). Después elegí "
@@ -1729,6 +1752,15 @@ def content(st, W, version):
           "Os modelos pegam a luz do chão que têm embaixo."),
         t("<b>Sacar la luz de CS</b>: vuelve a la luz normal del juego.", "<b>Take the CS light off</b>: back to the "
           "game's normal light.", "<b>Tirar a luz do CS</b>: volta à luz normal do jogo.")])
+    P(t("Si el mapa se hizo desde un " + C(".bsp") + ", " + C(".rmf") + " o " + C(".map") + ", la misma sección está también en la "
+        "ventana " + M("DEBUG") + " (<b>Luz de CS</b>), con el archivo del que se hizo. La luz está solo en el mapa compilado: "
+        "para un " + C(".rmf") + " o " + C(".map") + " elegí el " + C(".bsp") + " hecho desde él.",
+        "If the map was made from a " + C(".bsp") + ", " + C(".rmf") + " or " + C(".map") + ", the same section is also in the "
+        + M("DEBUG") + " window (<b>CS light</b>), with the file it was made from. The light is only in the compiled map: for "
+        "a " + C(".rmf") + " or " + C(".map") + " pick the " + C(".bsp") + " made from it.",
+        "Se o mapa foi feito a partir de um " + C(".bsp") + ", " + C(".rmf") + " ou " + C(".map") + ", a mesma seção também "
+        "está na janela " + M("DEBUG") + " (<b>Luz do CS</b>), com o arquivo de origem. A luz está só no mapa compilado: para "
+        "um " + C(".rmf") + " ou " + C(".map") + " escolha o " + C(".bsp") + " feito a partir dele."))
     H2(t("Revisar un mapa de CS", "Checking a CS map", "Verificar um mapa de CS"), "k_csfix")
     P(t("En la misma sección hay arreglos para mapas hechos antes o con problemas. Todos usan el " + C(".bsp") + " original:",
         "The same section has fixes for maps made earlier or with problems. They all use the original " + C(".bsp") + ":",
@@ -1910,6 +1942,22 @@ def content(st, W, version):
         t("<b>Vista previa</b> (" + M("Archivo > Vista previa del mapa 256x256") + "): la imagen del mapa en el menú del juego.",
           "<b>Preview</b> (" + M("File > Map preview 256x256") + "): the map's picture in the game menu.",
           "<b>Pré-visualização</b> (" + M("Arquivo > Pré-visualização do mapa 256x256") + "): a imagem do mapa no menu do jogo.")])
+    H2(t("DLL para servidor", "Server DLLs", "DLLs de servidor"), "k_serverdll")
+    P(t("Las DLL de modo del cliente importan el motor como " + C("vtKernel") + "; el servidor dedicado usa " + C("vtServer") +
+        ". Cada vez que el editor hace una DLL de modo propia del mapa, escribe también su copia para servidor en la carpeta "
+        + C("serverdll") + " de la carpeta de exportación (y en el zip exportado). Es el mismo archivo con ese nombre cambiado. "
+        "En el servidor va esa copia; en la PC de cada jugador, la normal. " + M("Archivo > DLL de servidor de todos los mapas…") +
+        " revisa todos los mapas y guarda las copias de los que tienen DLL propia.",
+        "The client's mode DLLs import the engine as " + C("vtKernel") + "; the dedicated server uses " + C("vtServer") +
+        ". Every time the editor makes a mode DLL of the map's own, it also writes its server copy in the " + C("serverdll") +
+        " folder of the export folder (and in the exported zip). It is the same file with that name changed. The server "
+        "gets that copy; every player's PC, the normal one. " + M("File > Server DLLs of all the maps…") + " checks every "
+        "map and saves the copies of those with a DLL of their own.",
+        "As DLLs de modo do cliente importam o motor como " + C("vtKernel") + "; o servidor dedicado usa " + C("vtServer") +
+        ". Cada vez que o editor faz uma DLL de modo própria do mapa, grava também a cópia para servidor na pasta " +
+        C("serverdll") + " da pasta de exportação (e no zip exportado). É o mesmo arquivo com esse nome trocado. No servidor "
+        "vai essa cópia; no PC de cada jogador, a normal. " + M("Arquivo > DLLs de servidor de todos os mapas…") + " verifica "
+        "todos os mapas e salva as cópias dos que têm DLL própria."))
     BOX("warn", t("Para jugar en red, todos necesitan el mismo mapa y las mismas DLL propias. Pasá el " + C(".zip") +
                   " exportado y que cada jugador lo instale.",
                   "To play online, everyone needs the same map and the same DLLs. Share the exported " + C(".zip") +

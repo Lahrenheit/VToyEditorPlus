@@ -2022,3 +2022,48 @@ Comprobado con la prueba de caminar del editor, no en el juego:
 * el estandarte CT de cbble quedó a 5 cm de la chapa de atrás (antes, en el mismo plano).
 
 **No probado en el juego.**
+
+## 123. DLL para servidor, lluvia en DM, herramienta Mover, luz de CS en DEBUG, .map de Hammer y barandas de mp_b_loveboats
+**1. DLL para servidor (`serverdll/`).** Las DLL de módulo importan el motor como `vtKernel`; el servidor dedicado usa `vtServer`. Cada vez que el editor hace una DLL de modo propia del mapa (lluvia, armas, bombas, banderas, botiquines…), también escribe su copia para servidor en la carpeta **`serverdll`** de la carpeta de exportación, con el mismo nombre (`dllpatch.server_dll`). La copia es el mismo archivo con ese nombre de import cambiado (los dos nombres miden 8 letras, así que nada más se mueve). La DLL del juego y la del mapa no se tocan. *Exportar mapa (zip)* también las copia y las mete en el zip dentro de `serverdll/`. El instalador de zips no instala esa carpeta: va en el servidor, en la carpeta del juego, en lugar de la DLL del cliente.
+
+**2. DLL de servidor de todos los mapas.** *File → DLL de servidor de todos los mapas…* revisa todas las escenas del juego, lista las que usan una DLL de modo propia (no una de las del juego) y pregunta si guardar todas las copias para servidor en `serverdll/`.
+
+**3. File → Reempaquetar VPK.** Ahora también está en el menú *File*.
+
+**4. Lluvia/tormenta en DM.** La DLL de deathmatch (y la de equipos y la de banderas) hace llover en un mapa comparando byte a byte el `map_name` de la escena (por ejemplo `nfos\mp_dm_marb.opt`) con un texto dentro de la DLL. El editor escribía `nfos\<nombre de la escena>.opt`: si el .opt no se llama como la escena, o tiene otras mayúsculas, no llovía. Ahora escribe el `map_name` exacto de la escena (`rain_map_name`). Además, en *Clima* hay un selector **poner el código de lluvia en la DLL de modo de**: la de este mapa, Deathmatch, Deathmatch por equipos, Capturar la bandera o Destruir el objetivo. Cada DLL hace la lluvia a su manera (DO usa la lluvia propia del editor; DM, DMT y banderas usan la de Marbella). Si elegís otro modo, el mapa pasa a jugarse en ese modo.
+
+**5. Herramienta Mover.** El plano de arrastre estaba a la altura del origen del objeto, que muchas veces queda lejos de la malla. Mirando casi horizontal, el rayo cortaba el plano a kilómetros y el objeto salía disparado fuera de la vista. Ahora:
+* el plano pasa por el punto agarrado (el centro del gizmo o el punto de la malla bajo el mouse);
+* el punto nunca se aleja más de 3 veces la distancia al objeto (`tools.ray_plane_y_capped`).
+
+**6. Luz de CS en DEBUG.** Si el mapa vino de un `.bsp`, `.rmf` o `.map`, la ventana DEBUG tiene la sección **Luz de CS**, igual que en *Texturas*. Muestra de qué archivo se hizo el mapa (se recuerda por mapa) y vuelve a cargar su `.bsp`. La luz está solo en el mapa compilado: para un `.rmf` / `.map` hay que elegir el `.bsp` hecho desde él.
+
+**7. Archivos .map de Hammer / J.A.C.K.** Se pueden importar y crear mapas desde `.map` (formatos Valve 220 y Quake), igual que desde `.rmf` (`vtoy/mapfile.py`).
+
+**8. mp_b_loveboats: barandas de las pasarelas.** Las cajas de colisión de las barandas de las rampas eran una sola caja alta, derecha, del punto más bajo al más alto de la rampa, más 1,1 m. Sobre la parte baja de la rampa quedaba una pared invisible de hasta 1,3 m encima de la baranda: frenaba las balas (el video: los disparos pegan en el aire en la bajada). Como las cajas del juego solo giran sobre el eje vertical, una baranda en pendiente ahora es una fila de cajas cortas de 15 cm (`twinships.rail_boxes`), cada una de la altura de la baranda que se ve (88 cm sobre las tablas) siguiendo la pendiente. Las paredes de colisión del piso (.hm) de las barandas bajaron de 115 a 95 cm. Para mapas hechos antes: botón **Barandas: colisión solo donde se ven** en *Barcos gemelos* (`fix_twin_rails`). En el mapa del usuario: 30 barandas, 30 cajas altas sacadas, 366 cajas nuevas. El zip arreglado cambia solo `nfos/mp_b_loveboats.opt` y `.hm` y agrega `serverdll/mp_CaptureLoveboats.dll`.
+
+**No probado en el juego.**
+
+## 124. Formas nuevas: tubos, caños, half pipe, arcos, cuartos, cúpulas, caracol y más
+En *Formas* (antes: caja, cilindro, cono, rampa, escalera, pirámide, pared, disco y por puntos) hay 15 formas nuevas (`vtoy/shapes.py`):
+
+| Forma | Qué es | Colisión |
+|---|---|---|
+| Tubo | cilindro hueco parado (chimenea, silo, pozo); *espesor de la pared* | una caja fina por cada lado: por adentro queda libre |
+| Caño acostado | un túnel a lo largo de su profundidad | caras de piso/pared: por adentro se camina |
+| Half pipe | canal en U | caras de piso |
+| Quarter pipe | rampa curva: plana adelante, vertical atrás | caras de piso |
+| Arco | pared con portal redondo; *ancho de los pilares* | pilares + cajas escalonadas sobre el arco: el portal queda libre |
+| Pared con puerta | puerta de 1,2 x 2,2 m en el medio | 3 cajas: la puerta queda libre |
+| Cuarto / casilla | 4 paredes, techo y puerta adelante | una caja por pared, el dintel y el techo |
+| Cúpula, esfera | media esfera / esfera (elipsoides con ancho, alto y profundidad) | caras de piso (la esfera: caja ajustada) |
+| Escalera caracol | una vuelta completa alrededor de una columna; *escalones*, *radio de la columna* | caras de piso |
+| Aro / neumático | toro acostado; el alto es su grosor | caras de piso |
+| Estrella | prisma con *puntas de la estrella* (5 por defecto) | caja ajustada |
+| Pirámide escalonada / podio | bloques cada vez más chicos | caras de piso |
+| Puente arqueado | pasarela con arco, las puntas en el piso; *espesor del piso* | caras de piso |
+| Techo a dos aguas | cuña triangular | caras de piso |
+
+Las formas huecas sacan sus cajas de `shapes.local_boxes`, giradas solo sobre el eje vertical como las del juego. Al elegir una forma se cargan su tamaño, lados, escalones y espesor por defecto. Las pruebas (`tests/test_batch19.py`) comprueban que cada forma es un sólido cerrado con las normales hacia afuera, que las cajas dejan libres la puerta, el portal y el interior del tubo, y que dentro del caño se camina sobre su piso.
+
+**No probado en el juego.**

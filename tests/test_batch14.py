@@ -1151,7 +1151,7 @@ def test_weather_any_mode():
         w = st.weather_settings()
         assert w["rain"] and not w["storm"] and w["thunder"] == 40 and w["rain_vol"] == 100
         d = open(st.mode_dll_source(), "rb").read()
-        assert dllpatch.weather_rain_map(d).lower() == f"nfos\\{stem}.opt".lower()
+        assert dllpatch.weather_rain_map(d) == str(st.scene.map_name).rstrip("\0") == st.rain_map_name()  # exactly
         names = dllpatch.shower_sounds(d)
         assert names[0] == "" and all(n.startswith(f"wavs/{stem}_40_") for n in names[1:])
         p = os.path.join(st.export_dir(), "wavs", os.path.basename(names[1]))
@@ -1160,7 +1160,7 @@ def test_weather_any_mode():
         st.make_weapons_dll([True, False, True, True, True])        # the weapons keep the weather
         d = open(st.mode_dll_source(), "rb").read()
         assert dllpatch.weapon_groups(d)[1] is False and dllpatch.weather_calm(d)
-        assert dllpatch.weather_rain_map(d).lower() == f"nfos\\{stem}.opt".lower() and dllpatch.shower_volumes(d) == (40, 100)
+        assert dllpatch.weather_rain_map(d) == st.rain_map_name() and dllpatch.shower_volumes(d) == (40, 100)
         z = os.path.join(tmp, "m.zip")                              # the quieter thunder goes with the map
         st.save_map(); st.save_scene()
         st.export_map_zip(z)

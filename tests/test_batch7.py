@@ -441,7 +441,9 @@ def test_gangplanks_one_by_one():
         bow = b4[0]
         assert bow["width"] == 640.0 and bow["rails"] and not b4[1]["rails"]
         assert bow["xa"] - bow["xb"] > 2500 and bow["xa"] > br[0]["xa"] + 500              # much longer: the bows are far apart
-        assert count() == (base[0] + 3 + 12, base[1] + 1 + 6, base[2] + 3 + 12)
+        rails = sum(len(twinships.rail_boxes(*sg)) for sg in twinships._rail_segments(twinships._lay_of(bow), bow["z"], bow["width"]))
+        assert rails > 6                                                        # a ramp's rail: a row of short boxes
+        assert count() == (base[0] + 3 + 12, base[1] + 1 + rails, base[2] + 3 + 12)
         mid = (bow["xa"] + bow["xb"]) / 2
         assert abs(st.floor_below(mid, -4800.0, 500.0) - bow["top"]) < 0.01                  # walkable in the middle
         assert abs(st.floor_below(mid, -4800.0 + 300.0, 500.0) - bow["top"]) < 0.01          # ... across its whole width
