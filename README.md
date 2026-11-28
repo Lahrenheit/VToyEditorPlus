@@ -228,8 +228,3 @@ A partir do código (Python 3.10–3.13): `pip install -r requirements.txt` e de
 ---
 
 *VToyEditor Plus+ · Lahrenheit · https://github.com/Lahrenheit/VToyEditorPlus · Based on Patoke's VToyEditor*
-
-
----
-
-*VToyEditor Plus+ · Lahrenheit · https://github.com/Lahrenheit/VToyEditorPlus · Based on Patoke's VToyEditor*
