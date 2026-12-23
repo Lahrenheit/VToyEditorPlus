@@ -1,0 +1,9 @@
+# What the portable version carries (exact versions, for the Python of tools/make_packages.py: Windows 64-bit, 3.13).
+numpy==2.5.5
+Pillow==13.0.0
+glfw==2.11.1
+PyOpenGL==4.0.0
+imgui-bundle==1.93.101
+py7zr==1.1.4
+pygame-ce==2.5.8
+msvc-runtime==14.51.36231

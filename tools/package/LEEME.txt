@@ -1,0 +1,47 @@
+VToyEditor Plus+ {VERSION} - versión portable
+=============================================
+
+Editor de mapas y escenas para Torrente Online.
+Esta versión ya trae todo adentro (también Python): no hay que instalar nada.
+Necesita Windows 10 u 11 de 64 bits.
+
+
+CÓMO ABRIRLO
+------------
+1. Descomprimí la carpeta ENTERA del .zip donde quieras.
+   Mejor que no sea "Archivos de programa": ahí Windows no deja guardar las opciones.
+2. Abrí "VToyEditor Plus.bat".
+3. La primera vez, elegí el demo.vpk del juego. Se desempaqueta una sola vez,
+   en una carpeta al lado del demo.vpk.
+4. El idioma se cambia en el menú Language / Idioma.
+
+Si Windows muestra "Windows protegió su PC": Más información > Ejecutar de todas formas.
+
+
+QUÉ HAY EN LA CARPETA
+---------------------
+VToyEditor Plus.bat           abre el editor
+Abrir mostrando errores.bat   lo mismo, con los mensajes a la vista (si no abre)
+docs                          el manual en PDF (español, inglés y portugués)
+runtime                       Python y lo que usa el editor (no borrar)
+vtoy, icon, run_editor.py     el editor
+
+Mientras se usa aparecen también:
+vtoy_editor.json              tus opciones
+imgui.ini                     el lugar de las ventanas
+vtoy_editor.log               los mensajes de la última vez
+
+
+ACTUALIZAR
+----------
+El editor avisa cuando hay una versión nueva y puede actualizarse solo.
+A mano: cerralo y copiá la carpeta nueva encima de la vieja. Tus opciones quedan.
+
+
+SI NO ABRE
+----------
+Abrí "Abrir mostrando errores.bat": ahí se ve el motivo. También queda en vtoy_editor.log.
+
+
+Lahrenheit - https://github.com/Lahrenheit/VToyEditorPlus
+Basado en el VToyEditor de Patoke.
