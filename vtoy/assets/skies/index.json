@@ -1,0 +1,18 @@
+{
+ "cielo_halloween_atardecer": {
+  "label": "Halloween: sunset (de_halloween2026)",
+  "source": "dm_halloween"
+ },
+ "cielo_halloween_nublado": {
+  "label": "Halloween: storm clouds (cs_assault_halloween)",
+  "source": "vic_d_cloudy"
+ },
+ "cielo_navidad_noche": {
+  "label": "Christmas: cloudy night (cs_office_christmas25)",
+  "source": "night_1"
+ },
+ "cielo_invierno_luna": {
+  "label": "Winter: night with the moon (cs_office_xmasparty)",
+  "source": "sky_winter01"
+ }
+}
