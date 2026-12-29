@@ -1103,6 +1103,7 @@ class BuildOps:
         src = src or self.mode_dll_source()
         if not src or not os.path.isfile(src):
             raise ValueError("the mode DLL was not found: pick it in the game folder")
+        bolts, src = self.bolt_settings(src), self.without_bolts(src)      # (its falling lightning: put back at the end)
         stem = self.map_stem()
         try:
             second = dllpatch.bomb_zones(open(src, "rb").read())         # the other bomb zones this map's copy counts
@@ -1148,9 +1149,13 @@ class BuildOps:
             src = dst
         rep = dllpatch.patch_weapon_groups(src, dst, allowed, forced)
         if (second and second[0]) or rain[0]:
-            dllpatch.patch_bomb_zones(dst, dst, second[0] if second else [], bool(second and second[1]), hud, radar,
-                                      rain=rain[0], storm=rain[1] or not rain[0], splash=splash,
-                                      sounds=sounds if rain[0] else None, volumes=volumes)
+            dllpatch.rain_area_now = self.rain_area() if rain[0] else None
+            try:
+                dllpatch.patch_bomb_zones(dst, dst, second[0] if second else [], bool(second and second[1]), hud, radar,
+                                          rain=rain[0], storm=rain[1] or not rain[0], splash=splash,
+                                          sounds=sounds if rain[0] else None, volumes=volumes)
+            finally:
+                dllpatch.rain_area_now = None
         elif other_weather and own is None and dllpatch.can_have_weather(open(dst, "rb").read()):
             self._apply_weather_other(dst, other_weather)
         if overtime:
@@ -1161,6 +1166,7 @@ class BuildOps:
         if gun and not self.gun_settings(dst):
             from .. import gungame
             gungame.patch_mode(dst, dst, gun["title"], gun["armas"])
+        self._put_bolts(dst, bolts)
         fixed = dllpatch.weapon_choice(open(dst, "rb").read())
         sets = dllpatch.weapon_sets(open(dst, "rb").read())
         self.push_undo(False, "weapons DLL")

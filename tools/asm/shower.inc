@@ -36,7 +36,7 @@
         .set W_OFF,   0xecc          # ... and ms it does not (0: it never stops)
         .set W_ORIG,  0xed4          # vtShower's own Render
         .set W_FLK,   0x2000         # the flakes' code (tools/snow/flakes.c) ...
-        .set W_FST,   0x2c00         # ... and what it keeps
+        .set W_FST,   0x2f00         # ... and what it keeps
         .set W_PLAY,  0xeb8          # IAT slot of PlaySoundA (new import) - section; 0: none - the loop put in +0xB0
 .macro LOG c
         push    eax
@@ -198,6 +198,8 @@ fs_ns:
         cmp     dword ptr [ebp+W_SNOW], 0
         je      fs_rain
         LOG 'S'
+        cmp     dword ptr [ebp+W_SNOW], 2          # rain with a picture of its own: its sounds and its storm stay
+        je      fs_smd
         mov     byte ptr [esi+0xe8], 0
         mov     ebx, 0xb0
         cmp     dword ptr [ebp+W_SND], 0           # a sound for the snow (wind): the shower's own loop stays, and
@@ -222,6 +224,7 @@ fs_smn:
         add     ebx, 4
         cmp     ebx, 0xcc
         jb      fs_sm
+fs_smd:
         mov     eax, [ebp+W_SSPD]
         mov     [esi+0x80], eax
         mov     eax, [ebp+W_SSPD+4]

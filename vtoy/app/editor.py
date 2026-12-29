@@ -1509,6 +1509,9 @@ class Editor(SearchPanel, TutorialPanel, ToolPanels):
                 self.show_expmany = not getattr(self, "show_expmany", False)
             if imgui.menu_item("Team deathmatch maps to Congelados...", "", getattr(self, "show_tocont", False), True)[0]:
                 self.show_tocont = not getattr(self, "show_tocont", False)
+            if imgui.menu_item("Weather on several maps...", "", getattr(self, "show_wxmany", False), st.scene is not None)[0]:
+                self._wx_sync()
+                self.show_wxmany = not getattr(self, "show_wxmany", False)
             if imgui.menu_item("Ways for the bots (TOL Revival)...", "", getattr(self, "show_bots", False), True)[0]:
                 self.show_bots = not getattr(self, "show_bots", False)
             if imgui.menu_item("Update every Congelados copy (game and server)", "", False, True)[0]:
@@ -1594,7 +1597,7 @@ class Editor(SearchPanel, TutorialPanel, ToolPanels):
             if imgui.menu_item("Saved views...", "Ctrl+1..9", False, True)[0]:
                 self._open("Saved views (Ctrl+1 ... 9)")
             for key, label in (("lit", "Lit view (map lights)"), ("light_ranges", "Light ranges"), ("sound_ranges", "Sound ranges"),
-                               ("fx", "Particles preview"), ("rain", "Rain preview")):
+                               ("fx", "Particles preview"), ("rain", "Weather preview (rain, snow, sand)")):
                 if imgui.menu_item(label, "", bool(o.get(key)))[0]:
                     o[key] = not o.get(key)
             imgui.end_menu()

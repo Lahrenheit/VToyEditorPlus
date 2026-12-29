@@ -2,6 +2,7 @@
 collision clean-up, textures, sectors, animations."""
 from __future__ import annotations
 
+import copy
 import os
 import threading
 
@@ -1379,43 +1380,60 @@ class MorePanels(ModePanels, PlusPanels):
         imgui.same_line()
         imgui.text_disabled(tr("(over and over, at the volume chosen, as in the game)"))
 
-    def sec_climate(self) -> None:
-        """Weather: rain, storm or calm rain, quieter thunder - any mode (DO, DM, DMT, flags)."""
+    def _wx_sync(self) -> None:
+        """What the panel starts from: the weather the open map's mode DLL makes (read again when the map or its DLL changes)."""
         st = self.state
-        if not self._header("Weather: rain, storm, snow (this map)", False):
-            return
         wkey = (st.scene_name, str(st.scene.main_module_name))
-        if getattr(self, "_wx_key", None) != wkey:
-            self._wx_key = wkey
-            try:
-                self._wx = st.weather_settings()
-            except Exception:
-                self._wx = {"kind": None, "can": False, "rain": False, "storm": True, "splash": False, "thunder": 100,
-                            "rain_vol": 100, "dll": ""}
-            w = self._wx
-            self._wx_kind = "" if not w["rain"] else "snow" if w.get("snow") else "storm" if w["storm"] else "rain"
-            self._wx_splash = bool(w["splash"])
-            self._wx_thunder = int(w["thunder"])
-            self._wx_rainvol = int(w["rain_vol"])
-            self._wx_amount = int(w.get("amount", 100))
-            self._wx_rsnd, self._wx_tsnd = w.get("rain_sound", "game"), w.get("thunder_sound", "game")
-            if w.get("snow_sound"):
-                self._wx_ssnd, self._wx_svol = w["snow_sound"], int(w.get("snow_vol", 100))
-                self._wx_pic, self._wx_size = w.get("snow_picture") or "crystals", float(w.get("snow_size") or 8.0)
-            if w.get("snow_speed"):
-                sx, sy, sz = w["snow_speed"]
-                self._wx_ssp, self._wx_swind = int(-sy), int(round(np.hypot(sx, sz)))
-                pz = w.get("snow_pause")
-                self._wx_stops = bool(pz)
-                self._wx_on, self._wx_off = (int(pz[0]), int(pz[1])) if pz else (60, 30)
+        if getattr(self, "_wx_key", None) == wkey:
+            return
+        self._wx_key = wkey
+        try:
+            self._wx = st.weather_settings()
+        except Exception:
+            self._wx = {"kind": None, "can": False, "rain": False, "storm": True, "splash": False, "thunder": 100, "rain_vol": 100, "dll": ""}
+        w = self._wx
+        self._wx_kind = "" if not w["rain"] else "snow" if w.get("snow") else "sand" if w.get("sand") else "storm" if w["storm"] else "rain"
+        self._wx_splash = bool(w["splash"])
+        self._wx_thunder, self._wx_rainvol, self._wx_amount = int(w["thunder"]), int(w["rain_vol"]), int(w.get("amount", 100))
+        self._wx_rsnd, self._wx_tsnd = w.get("rain_sound", "game"), w.get("thunder_sound", "game")
+        from .. import lightning
+        self._wx_bolt, self._wx_bolts = bool(w.get("bolts")), lightning.full(w.get("bolts"))
+        self._wx_tw = bool(w.get("tornado"))
+        self._wx_twist = lightning.full({"tornado": w.get("tornado") or {"giant": 10, "merge": 50}})["tornado"]
+        k = w.get("look")
+        if not k:
+            self._wx_rpic = "game"
+            return
+        pz = k.get("pause")
+        self._wx_stops = bool(pz)
+        self._wx_on, self._wx_off = (int(pz[0]), int(pz[1])) if pz else (60, 30)
+        if k["kind"] == "snow":
+            self._wx_ssnd, self._wx_svol = w.get("snow_sound", "none"), int(w.get("snow_vol", 100))
+            self._wx_pic, self._wx_size, self._wx_ssp, self._wx_swind, self._wx_sturn = k["picture"], float(k["size"] or 8.0), int(k["fall"]), int(k["wind"]), int(k["turn"])
+        elif k["kind"] == "sand":
+            self._wx_asnd, self._wx_avol = w.get("sand_sound", "none"), int(w.get("sand_vol", 100))
+            self._wx_apic, self._wx_asize, self._wx_alen = k["picture"], float(k["size"] or 34.0), float(k["length"])
+            self._wx_afall, self._wx_awind, self._wx_aturn, self._wx_adust = int(k["fall"]), int(k["wind"]), int(k["turn"]), float(k["dust"])
+        else:
+            self._wx_rpic, self._wx_rsize, self._wx_rlen = k["picture"], float(k["size"] or 3.0), float(k["length"])
+            self._wx_rfall, self._wx_rwind, self._wx_rturn = int(k["fall"]), int(k["wind"]), int(k["turn"])
+
+    def sec_climate(self) -> None:
+        """Weather: rain, storm or calm rain, quieter thunder, snow, sandstorm - any mode (DO, DM, DMT, flags)."""
+        import time
+        st = self.state
+        if not self._header("Weather: rain, storm, snow, sandstorm (this map)", False):
+            return
+        self._wx_sync()
+        self._wx_seen = time.time()
         w = self._wx
         modes = [("", tr("this map's mode DLL ({0})").replace("{0}", w["dll"] or "?")),
                  ("DM", tr("Deathmatch") + " (mp_deathMatch)"), ("DMT", tr("Team deathmatch") + " (mp_deathMatchTeam)"),
                  ("B", tr("Capture the flag") + " (mp_CaptureTheFlag)"),
                  ("DO", tr("Destroy the target") + " (mp_DestroyTheTarget)"),
                  ("CONT", tr("Congelados (Freeze Tag)") + " (mp_FreezeTag)")]
-        _, self._wx_mode = ui.combo("put the rain code into the mode DLL of##wxmode",
-                                    int(getattr(self, "_wx_mode", 0)), [m[1] for m in modes])
+        if not w["can"]:
+            self._wx_mode_ui(modes)
         code = modes[int(self._wx_mode)][0]
         if code:
             imgui.text_wrapped(tr("Each mode DLL makes the rain its own way (destroy the target: the editor's own shower; "
@@ -1430,16 +1448,20 @@ class MorePanels(ModePanels, PlusPanels):
         else:
             now = tr("no rain")
             if w["rain"]:
-                now = tr("snow") if w.get("snow") else \
-                    tr("rain") + (tr(" with storm (thunder, lightning)") if w["storm"] else tr(" without storm"))
+                now = tr("snow") if w.get("snow") else tr("sandstorm") if w.get("sand") else \
+                    tr("rain") + (tr(" with storm (thunder, lightning)") if w["storm"] else tr(" without storm")) + \
+                    (tr(" + lightning that falls every {0} to {1} s").replace("{0}", f"{w['bolts']['every'][0]:g}").replace("{1}", f"{w['bolts']['every'][1]:g}")
+                     if w.get("bolts") else "")
                 if w.get("amount", 100) < 100:
                     now += tr(" ({0} % of the drops)").replace("{0}", str(w["amount"]))
                 if w.get("splash"):
                     now += tr(" + splashes on the floor")
                 if w["thunder"] < 100 or w["rain_vol"] < 100:
                     now += tr(" (thunder {0} %, rain {1} %)").replace("{0}", str(w["thunder"])).replace("{1}", str(w["rain_vol"]))
+            if w.get("tornado"):
+                now += tr(" + tornado ({0})").replace("{0}", ", ".join(f"F{f}" for f in w["tornado"]["force"]))
             imgui.text(tr("Now ({0}): {1}").replace("{0}", w["dll"]).replace("{1}", now))
-            gone = self._wx_not_packed() if w["rain"] and not code else []
+            gone = self._wx_not_packed() if (w["rain"] or w.get("tornado")) and not code else []
             if gone:
                 imgui.push_style_color(imgui.Col_.text.value, _V4(1.0, 0.8, 0.3, 1.0))
                 imgui.text_wrapped(tr("Not in {1} yet: {0}. Until it is repackaged the game shows rain drops instead of the flakes, or goes without that sound.")
@@ -1450,24 +1472,45 @@ class MorePanels(ModePanels, PlusPanels):
                     self._wx_gone = None
             imgui.separator()
             imgui.text(tr("The weather of this map:"))
-            for k, label in (("rain", "Rain"), ("storm", "Storm"), ("snow", "Snow")):
+            for k, label in (("rain", "Rain"), ("storm", "Storm"), ("snow", "Snow"), ("sand", "Sandstorm")):
                 ch, on = imgui.checkbox(tr(label) + "##wxk" + k, self._wx_kind == k)
                 if ch:                                       # (one at a time; none ticked: no weather)
                     self._wx_kind = k if on else ""
-                    if on and k == "snow":
+                    if on and k in ("snow", "sand"):
                         self._wx_splash = False
-                if k != "snow":
+                if k != "sand":
                     imgui.same_line()
             kind = self._wx_kind
+            if kind or self._wx_tw:
+                imgui.text(tr("How strong:"))
+                for k, (label, tip) in enumerate((
+                        ("Soft", "The weather ticked, light. Without lightning that falls and without a tornado."),
+                        ("Normal", "The weather ticked, as usual. A storm brings its lightning; no tornado."),
+                        ("Extreme", "The weather ticked, at its strongest: a storm with lightning that falls often, and tornados of all the strengths with any weather."))):
+                    imgui.same_line()
+                    if imgui.button(tr(label) + f"##wxhow{k}"):
+                        self._wx_preset(k)
+                    if imgui.is_item_hovered():
+                        imgui.set_tooltip(tr(tip) + "\n" + tr("With only the tornado ticked: how strong the tornado is and how often it comes. Apply puts it in the map; the fine options below can still be changed."))
             if kind:
-                _, self._wx_view = imgui.checkbox(tr("show it in the view") + "##wxview", bool(self._wx_view))
+                _, self._wx_view = imgui.checkbox(tr("preview it in the 3D view") + "##wxview", bool(self._wx_view))
                 if imgui.is_item_hovered():
                     imgui.set_tooltip(tr("An idea of it as it is set here, before applying it. In the view it also falls under the roofs; in the game it does not."))
-                imgui.indent()
-                (self._wx_snow_ui if kind == "snow" else self._wx_rain_ui)(kind, w)
-                imgui.unindent()
+                if imgui.tree_node(tr({"snow": "Options of the snow", "sand": "Options of the sandstorm"}.get(kind, "Options of the rain and its sounds")) + "###wxfine"):
+                    {"snow": self._wx_snow_ui, "sand": self._wx_sand_ui}.get(kind, self._wx_rain_ui)(kind, w)
+                    imgui.tree_pop()
+                if kind == "storm":
+                    self._wx_bolts_ui(w)
+            else:
+                imgui.text_disabled(tr("Nothing ticked: Apply leaves the map without rain, storm, snow or sand."))
+            self._wx_tornado_ui()
+            imgui.separator()
+            if imgui.tree_node(tr("In which mode DLL it goes") + "###wxwhere"):
+                self._wx_mode_ui(modes)
+                imgui.tree_pop()
+            if kind:
                 if imgui.tree_node(tr("If something fails (tests)") + "###wxtests"):
-                    if kind == "snow":
+                    if kind in ("snow", "sand"):
                         _, self._wx_flake = imgui.checkbox(tr("the chosen flakes (unticked: the game's drop picture, a test)")
                                                            + "##wxfl", bool(getattr(self, "_wx_flake", True)))
                     _, self._wx_log = imgui.checkbox(tr("write vtoy_clima.log (the game's folder) step by step: to find a crash")
@@ -1477,16 +1520,44 @@ class MorePanels(ModePanels, PlusPanels):
                                              "asked / got / not found, C calm, V / v a sound, Z done. Ends in Z and the game "
                                              "closes: it closes while drawing it. Untick it and apply again when done."))
                     imgui.tree_pop()
-            else:
-                imgui.text_disabled(tr("Nothing ticked: Apply leaves the map without rain, storm or snow."))
             if imgui.button("Apply the weather to this map##wx"):
                 self.weather_apply(code)
+            imgui.same_line()
+            if imgui.button(tr("Put it on several maps...") + "##wxmany"):
+                self.show_wxmany = True
+            if imgui.is_item_hovered():
+                imgui.set_tooltip(tr("The same weather on the maps you tick, without opening them: on a copy of each one, or on the maps themselves."))
             if w["kind"] == "DO":
                 imgui.text_disabled("Destroy the target: the bomb zones, the HUD, the minimap and the bomb time of the "
                                     "map's DLL stay as they are.")
             else:
                 imgui.text_disabled("Deathmatch / teams / flags: a copy of the mode DLL that rains on this map; the weapon "
                                     "groups chosen for the map stay.")
+
+    def _wx_mode_ui(self, modes: list) -> None:
+        _, self._wx_mode = ui.combo("put the rain code into the mode DLL of##wxmode", int(getattr(self, "_wx_mode", 0)), [m[1] for m in modes])
+
+    def _wx_preset(self, how: int) -> None:
+        """The three buttons at the top: 0 soft, 1 normal, 2 extreme - the whole weather that is ticked, with its lightning and its tornado."""
+        from .. import lightning
+        kind = self._wx_kind
+        if kind == "snow":
+            self._wx_snow_set((0, 1, 4)[how])
+        elif kind == "sand":
+            self._wx_sand_set((0, 1, 4)[how])
+        elif kind:
+            self._wx_rain_set([k for k, one in enumerate(self.RAIN_SETS) if one[0] == kind][how])
+        self._wx_stops = False
+        if kind == "storm":
+            self._wx_bolt = how > 0
+            self._wx_bolts = lightning.full({"every": [10, 20], "near": 50} if how > 1 else None)
+        if kind:
+            self._wx_tw = how > 1
+        if self._wx_tw:
+            t = ({"force": [1, 2], "every": [150, 240]}, {"force": [1, 2, 3], "every": [120, 180], "more": [20, 0], "merge": 50},
+                 {"force": [1, 2, 3, 4, 5], "every": [60, 90], "more": [30, 20], "merge": 75, "giant": 10})[how]
+            looks = {"snow": ["snow"], "sand": ["sand"], "": ["earth", "gray"]}.get(kind, ["earth", "gray", "water"])
+            self._wx_twist = lightning.full({"tornado": {**t, "looks": looks, "siren": (self._wx_twist or {}).get("siren", 0)}})["tornado"]
 
     def _wx_not_packed(self) -> list:
         """The weather's files of this map that demo.vpk has not got (looked at every two seconds)."""
@@ -1496,27 +1567,202 @@ class MorePanels(ModePanels, PlusPanels):
             self._wx_gone = (self._wx_key, now, st.not_packed(st.weather_files(st.mode_dll_source()), self.vpk_out))
         return self._wx_gone[2]
 
-    def weather_apply(self, code: str = "") -> None:
+    def _wx_args(self, code: str = "") -> tuple:
+        """What the panel says, as make_weather_dll takes it."""
         k = self._wx_kind
-        self._try(self.state.make_weather_dll, bool(k), k == "storm", bool(self._wx_splash) and bool(k),
-                  int(self._wx_thunder) if k == "storm" else 100, int(self._wx_rainvol) if k in ("rain", "storm") else 100, code,
-                  int(self._wx_amount), k == "snow", float(self._wx_ssp), float(self._wx_swind), str(self._wx_ssnd),
-                  bool(getattr(self, "_wx_flake", True)), bool(getattr(self, "_wx_log", False)),
-                  (int(self._wx_on), int(self._wx_off)) if self._wx_stops else None, int(self._wx_svol),
-                  self._wx_pic, float(self._wx_size), self._wx_rsnd, self._wx_tsnd)
+        look = None
+        if k == "sand" or (k in ("rain", "storm") and self._wx_rpic != "game"):
+            n = self.wx_look()
+            look = {**n["set"], "kind": n["kind"], "picture": n["picture"], "size": n["size"]}
+            if k == "sand":
+                look.update(sound=self._wx_asnd, vol=int(self._wx_avol))
+        return ((bool(k), k == "storm", bool(self._wx_splash) and bool(k),
+                 int(self._wx_thunder) if k == "storm" else 100, int(self._wx_rainvol) if k in ("rain", "storm") else 100, code,
+                 int(self._wx_amount), k == "snow", float(self._wx_ssp), float(self._wx_swind), str(self._wx_ssnd),
+                 bool(getattr(self, "_wx_flake", True)), bool(getattr(self, "_wx_log", False)),
+                 (int(self._wx_on), int(self._wx_off)) if self._wx_stops and (look or k == "snow") else None, int(self._wx_svol),
+                 self._wx_pic, float(self._wx_size), self._wx_rsnd, self._wx_tsnd),
+                dict(look=look, snow_turn=float(self._wx_sturn), bolts=copy.deepcopy(self._wx_bolts) if k == "storm" and self._wx_bolt else None,
+                     tornado=copy.deepcopy(self._wx_twist) if self._wx_tw else None))
+
+    def weather_apply(self, code: str = "") -> None:
+        args, kwargs = self._wx_args(code)
+        self._try(self.state.make_weather_dll, *args, **kwargs)
         self._wx_mode = 0
         self._wx_key = self._bz_key = self._bomb_key = self._do_old_key = None
 
-    # what the panel has when the map has none of it (each map's own over it: sec_climate)
-    _wx_kind, _wx_view, _wx_amount, _wx_splash, _wx_rainvol, _wx_thunder = "", False, 100, False, 100, 100
+    def win_wxmany(self) -> None:
+        """The weather of the panel on several maps at once: on copies of them, or on themselves."""
+        if not getattr(self, "show_wxmany", False):
+            return
+        import threading
+        from .. import lightning
+        st = self.state
+        imgui.set_next_window_size(_V2(640, 700), imgui.Cond_.first_use_ever.value)
+        opened, self.show_wxmany = imgui.begin("Weather on several maps", self.show_wxmany)
+        if opened:
+            if not hasattr(self, "_wm"):
+                self._wm = {"pick": {}, "q": "", "copies": True, "end": st.WX_SUFFIX, "sky": True, "list": True, "game": True, "zips": False,
+                            "bots": bool(st.bots_dir()), "pack": False, "job": None}
+            t = self._wm
+            job = t["job"]
+            running = job is not None and job["t"].is_alive()
+            k = self._wx_kind
+            what = [tr({"rain": "Rain", "storm": "Storm", "snow": "Snow", "sand": "Sandstorm"}[k])] if k else []
+            if k == "storm" and self._wx_bolt:
+                what.append(tr("lightning that falls"))
+            if self._wx_tw and self._wx_twist:
+                what.append(tr("tornado") + " (" + ", ".join("F" + str(f) for f in self._wx_twist["force"]) + ")")
+            imgui.text_wrapped(tr("The weather of the panel, as it is set there now, the same for all the ticked maps: {0}").replace("{0}", " + ".join(what) or tr("none")))
+            if imgui.radio_button(tr("on a copy of each map: the first one stays as it is") + "##wmc", t["copies"]):
+                t["copies"] = True
+            if t["copies"]:
+                imgui.indent()
+                imgui.set_next_item_width(160)
+                _, t["end"] = ui.input_text("added to its name##wmend", t["end"])
+                imgui.text_disabled(tr("mp_dmt_garaje -> {0}, with the same .opt and .hm. A copy made here before gets the new weather.")
+                                    .replace("{0}", st.weather_copy_name("mp_dmt_garaje", t["end"].strip())))
+                imgui.unindent()
+            if imgui.radio_button(tr("on the maps themselves (each .scn as it was stays as .bak)") + "##wms", not t["copies"]):
+                t["copies"] = False
+            try:
+                codes = {n: c for n, c in st.scene_mode_codes().items() if c}
+            except Exception:
+                codes = {}
+            scenes = sorted(codes, key=str.lower)
+            _, t["q"] = ui.input_text("search##wmq", t["q"])
+            shown = [n for n in scenes if t["q"].lower() in n.lower()]
+            if imgui.button(tr("All") + "##wmall"):
+                t["pick"].update({n: True for n in shown})
+            imgui.same_line()
+            if imgui.button(tr("None") + "##wmnone"):
+                t["pick"].update({n: False for n in shown})
+            for c in ("DM", "DMT", "B", "DO", "CONT"):
+                if c in codes.values():
+                    imgui.same_line()
+                    if imgui.button(c + "##wmm" + c):
+                        t["pick"].update({n: True for n in shown if codes[n] == c})
+            picked = [n for n in scenes if t["pick"].get(n)]
+            imgui.same_line()
+            imgui.text_disabled(tr("{0} ticked").replace("{0}", str(len(picked))))
+            imgui.begin_child("##wmlist", _V2(0, 230 * self.ui_scale()))
+            for n in shown:
+                to = st.weather_copy_name(n, t["end"].strip()) if t["copies"] else ""
+                _, t["pick"][n] = ui.checkbox(n + (f"  ->  {to}" if to and to + ".scn" != n else "") + "##wm" + n, bool(t["pick"].get(n)))
+            imgui.end_child()
+            if k in ("storm", "sand"):
+                _, t["sky"] = ui.checkbox(tr("the storm's sky and dark fog too" if k == "storm" else "the haze of the sand too (its fog)") + "##wm0", t["sky"])
+            if t["copies"]:
+                _, t["list"] = ui.checkbox(tr("the copies in the game's menu too (scenes.txt)") + "##wm1", t["list"])
+                _, t["bots"] = ui.checkbox(tr("the ways for the bots too (TOL Revival)") + "##wm5", t["bots"])
+            _, t["game"] = ui.checkbox(tr("the DLLs in the game's folder too") + "##wm2", t["game"])
+            _, t["zips"] = ui.checkbox(tr("each map's zip too, to share it") + "##wm3", t["zips"])
+            _, t["pack"] = ui.checkbox(tr("repackage demo.vpk at the end: ready to play") + "##wm6", t["pack"])
+            if running:
+                imgui.progress_bar(float(job["f"]), _V2(-1, 0), str(job["what"]))
+                if imgui.button(tr("Stop after this map") + "##wmstop"):
+                    job["stop"] = True
+            elif t["copies"] and not what:
+                imgui.text_disabled(tr("Tick a weather or the tornado in the panel first."))
+            elif imgui.button(tr("Put it on {0} maps").replace("{0}", str(len(picked))) + "##wmgo") and picked:
+                args, kwargs = self._wx_args()
+                info = self.export_info() if t["zips"] and hasattr(self, "export_info") else None
+                sky = {"storm": "storm", "sand": "sand"}.get(k, "") if t["sky"] else ""
+                haze = (self._wx_apic, float(self._wx_haze)) if sky == "sand" else ()
+                o = dict(copies=t["copies"], suffix=t["end"].strip(), sky=sky, haze=haze, to_list=t["list"], to_game=t["game"], zips=t["zips"], info=info, bots=t["bots"])
+                pack = t["pack"]
+                job = t["job"] = {"f": 0.0, "what": "", "res": None, "stop": False}
+
+                def run():
+                    try:
+                        job["res"] = st.weather_many(picked, args, kwargs, progress=lambda f, w: job.update(f=f, what=w), cancel=lambda: job["stop"], **o)
+                        if pack and any(not r["error"] for r in job["res"]):
+                            job.update(f=1.0, what="demo.vpk")
+                            try:
+                                st.repack(self.vpk_out)
+                                job["packed"] = ""
+                            except Exception as e:
+                                job["packed"] = str(e) or repr(e)
+                    except Exception as e:
+                        job["res"] = [{"scene": "", "new": "", "dll": "", "zip": "", "notes": [], "error": str(e) or repr(e)}]
+                job["t"] = threading.Thread(target=run, daemon=True)
+                job["t"].start()
+            if job is not None and not job["t"].is_alive() and job["res"] is not None:
+                ok = [r for r in job["res"] if not r["error"]]
+                imgui.text_colored(_V4(0.5, 1.0, 0.6, 1.0), tr("{0} of {1} maps with the new weather").replace("{0}", str(len(ok))).replace("{1}", str(len(job["res"]))))
+                if job.get("packed"):
+                    imgui.text_colored(_V4(1.0, 0.8, 0.3, 1.0), tr("demo.vpk was not packed (is the game open?): {0}").replace("{0}", job["packed"]))
+                elif "packed" in job:
+                    imgui.text_wrapped(tr("demo.vpk packed: ready to play"))
+                elif ok:
+                    imgui.text_wrapped(tr("Repackage demo.vpk before playing: the game reads only that file."))
+                for r in job["res"]:
+                    if r["error"]:
+                        imgui.push_style_color(imgui.Col_.text.value, _V4(1.0, 0.8, 0.3, 1.0))
+                        imgui.text_wrapped(f"{r['scene']}: {tr(r['error'])[:200]}")
+                        imgui.pop_style_color()
+                    else:
+                        imgui.text_wrapped(f"{r['new']}  ({r['dll']})" + "".join("\n    " + tr(x) for x in r["notes"]))
+        imgui.end()
+
+    # what the panel has when the map has none of it (each map's own over it: _wx_sync)
+    _wx_mode = 0
+    _wx_bolt, _wx_bolts, _wx_tw, _wx_twist = False, None, False, None
+    _wx_kind, _wx_view, _wx_amount, _wx_splash, _wx_rainvol, _wx_thunder = "", True, 100, False, 100, 100
     _wx_rsnd, _wx_tsnd, _wx_ssnd, _wx_svol = "game", "game", "breeze", 50
-    _wx_pic, _wx_size, _wx_ssp, _wx_swind, _wx_stops, _wx_on, _wx_off = "real", 8.0, 120, 0, False, 60, 30
+    _wx_pic, _wx_size, _wx_ssp, _wx_swind, _wx_sturn, _wx_stops, _wx_on, _wx_off = "real", 8.0, 120, 0, 0, False, 60, 30
+    _wx_rpic, _wx_rsize, _wx_rlen, _wx_rfall, _wx_rwind, _wx_rturn = "game", 3.2, 13.0, 1500, 0, 0
+    _wx_apic, _wx_asize, _wx_alen, _wx_awind, _wx_afall, _wx_aturn, _wx_adust, _wx_asnd, _wx_avol = "earth", 34.0, 1.0, 900, 40, 0, 0.5, "wind", 80
+    _wx_haze = 60                                            # metres one sees through the sandstorm's fog
 
     def weather_in_view(self) -> str:
-        """What the 3D view shows: '' (nothing), 'rain' or 'snow', as set in the panel of the open map."""
-        if not self._wx_view or getattr(self, "_wx_key", None) != (self.state.scene_name, str(self.state.scene.main_module_name)):
+        """What the 3D view shows: '' (nothing), 'rain' (the game's), 'drops' (rain with a picture of its own), 'snow' or 'sand', as set in the
+        panel of the open map while it is open - or, with View > Weather preview, all the time, as its mode DLL has it."""
+        import time
+        if self.state.scene is None:
             return ""
-        return "rain" if self._wx_kind == "storm" else self._wx_kind
+        if getattr(self, "_wx_key", None) != (self.state.scene_name, str(self.state.scene.main_module_name)):
+            if not self.opts.get("rain"):
+                return ""
+            self._wx_sync()
+        elif not (self._wx_view and time.time() - getattr(self, "_wx_seen", 0.0) < 1.5) and not self.opts.get("rain"):     # (while its panel is open)
+            return ""
+        k = "rain" if self._wx_kind == "storm" else self._wx_kind
+        return "drops" if k == "rain" and self._wx_rpic != "game" else k
+
+    def wx_look(self) -> dict:
+        """The snow, drops or sand as set in the panel: {'kind', 'picture', 'texture' (its file), 'size', 'speed' (x, y, z), 'shape', 'set'}."""
+        from .. import weatherlooks as wl
+        k = {"storm": "rain"}.get(self._wx_kind, self._wx_kind)
+        if k == "snow":
+            pic, size, st = self._wx_pic, self._wx_size, {"fall": self._wx_ssp, "wind": self._wx_swind, "turn": self._wx_sturn, "length": 0.0, "dust": 0.0}
+        elif k == "sand":
+            pic, size, st = self._wx_apic, self._wx_asize, {"fall": self._wx_afall, "wind": self._wx_awind, "turn": self._wx_aturn, "length": self._wx_alen,
+                                                            "dust": self._wx_adust}
+        else:
+            pic, size, st = self._wx_rpic, self._wx_rsize, {"fall": self._wx_rfall, "wind": self._wx_rwind, "turn": self._wx_rturn, "length": self._wx_rlen,
+                                                            "dust": 0.0}
+        st = {n: float(v) for n, v in st.items()}
+        return {"kind": k, "picture": pic, "texture": wl.PICTURES[k].get(pic, (pic,))[0], "size": float(size),
+                "speed": wl.wind_vector(st["fall"], st["wind"], st["turn"]), "shape": wl.shape(k, st["length"], st["dust"]), "set": st}
+
+    def _wx_texture(self, name: str, alpha: float = 1.0) -> int:
+        """A picture of the weather for the view, with its alpha times ``alpha`` (in 20 steps): from the editor's own files, or somebody's own."""
+        from ..tex import Texture
+        q = int(round(max(0.0, min(1.0, alpha)) * 20))
+        made = self.__dict__.setdefault("_wx_texs", {})
+        if q and (name, q) not in made:
+            try:
+                rgba = np.array(Texture.load(self.state.weather_picture_file(name)).decode(), np.uint8)
+                rgba[..., 3] = (rgba[..., 3].astype(np.uint16) * q // 20).astype(np.uint8)
+                if len(made) > 24:
+                    self.gl.delete_later(list(made.values()))
+                    made.clear()
+                made[name, q] = self.gl.upload_rgba(rgba)
+            except Exception as e:
+                made[name, q] = 0
+                self.log(f"{name}: {e}")
+        return made.get((name, q), 0)
 
     def _wx_listen(self, tag: str, want: tuple, make, held: bool = False, loop: bool = True) -> None:
         """Listen / Stop of one of the weather's sounds; another sound or volume chosen while it is heard: heard at once."""
@@ -1539,27 +1785,65 @@ class MorePanels(ModePanels, PlusPanels):
 
     def _wx_splash_ui(self, w: dict) -> None:
         if w["kind"] == "DO":
-            if self._wx_kind != "snow":
+            if self._wx_kind not in ("snow", "sand"):
                 _, self._wx_splash = ui.checkbox("drops splash on the floor round the player (like Marbella)##wx", bool(self._wx_splash))
         else:
             _, self._wx_splash = ui.checkbox("drops / flakes bounce off the floor (the mode's own splashes)##wx2", bool(self._wx_splash))
 
     RAIN_KINDS = (("game", "the game's rain"), ("drizzle", "drizzle"), ("steady", "even rain"), ("heavy", "downpour"),
                   ("roof", "on a sheet metal roof"), ("leaves", "on trees and plants"), ("windy", "rain and wind"),
-                  ("puddles", "dripping and puddles"))
-    THUNDER_KINDS = (("game", "the game's thunder"), ("both", "near and far"), ("near", "near (they crack)"), ("far", "far away (they roll)"))
+                  ("puddles", "dripping and puddles"), ("flood", "cloudburst (it roars)"), ("window", "on a window pane"), ("gutter", "rain and a gutter"),
+                  ("inside", "heard from indoors"), ("hail", "hail"))
+    THUNDER_KINDS = (("game", "the game's thunder"), ("both", "near and far"), ("near", "near (they crack)"), ("far", "far away (they roll)"),
+                     ("dry", "dry cracks, right here"), ("roll", "very far, long rolls"), ("all", "of every kind"))
+
+    RAIN_LOOKS = (("game", "the game's drop"), ("real", "real: long drops, as filmed"), ("fine", "fine lines"), ("heavy", "thick, several together"),
+                  ("glass", "round drops (one sees them)"), ("mist", "a curtain of water"), ("hail", "hail (grains of ice)"))
+
+    GAME_DROP = ("gota_lluvia.tex", 10.0, 5.0, 1500.0)        # vtShower's own: its picture, 10 cm wide, speed x 0.004 x 10 = 60 long, cm/s
+
+    def _wx_game_rain(self) -> None:
+        """The rain (or the storm) as the game makes it on Marbella: its drop, all of them, its splashes, its sounds at their volume."""
+        self._wx_rpic, self._wx_amount, self._wx_splash, self._wx_stops = "game", 100, True, False
+        self._wx_rsnd = self._wx_tsnd = "game"
+        self._wx_rainvol = self._wx_thunder = 100
+
+    # kind, name, % of the drops, sound, volume, splashes, picture, its size, how long, how fast it falls, wind
+    RAIN_SETS = (("rain", "Drizzle", 35, "drizzle", 80, False, "fine", 1.8, 14, 900, 0), ("rain", "Rain", 75, "steady", 80, True, "real", 3.2, 13, 1500, 60),
+                 ("rain", "Downpour", 100, "heavy", 100, True, "heavy", 7.0, 7, 1800, 150), ("rain", "Hail", 45, "hail", 100, True, "hail", 4.5, .2, 1600, 100),
+                 ("storm", "Far storm", 60, "steady", 70, True, "real", 3.2, 13, 1500, 120), ("storm", "Strong storm", 100, "windy", 100, True, "heavy", 7.0, 8, 1800, 600),
+                 ("storm", "Cloudburst", 100, "flood", 100, True, "mist", 24.0, 3, 1900, 850))
+
+    def _wx_rain_set(self, k: int) -> None:
+        kind, _label, self._wx_amount, snd, self._wx_rainvol, self._wx_splash, self._wx_rpic, self._wx_rsize, length, self._wx_rfall, self._wx_rwind = self.RAIN_SETS[k]
+        self._wx_rsnd, self._wx_rlen = snd, float(length)
+        if kind == "storm":
+            self._wx_tsnd, self._wx_thunder = {"steady": ("roll", 70), "windy": ("both", 100), "flood": ("all", 100)}[snd]
 
     def _wx_rain_ui(self, kind: str, w: dict) -> None:
-        for k, (name, label, amount, snd, vol, splash) in enumerate((
-                ("rain", "Drizzle", 35, "drizzle", 80, False), ("rain", "Rain", 75, "steady", 80, True), ("rain", "Downpour", 100, "heavy", 100, True),
-                ("storm", "Far storm", 60, "steady", 70, True), ("storm", "Strong storm", 100, "windy", 100, True))):
+        if imgui.button(tr("The game's storm" if kind == "storm" else "The game's rain") + "##wxgame"):
+            self._wx_game_rain()
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("As on the game's Marbella: its drop, its splashes and its sounds, all as the game brings them."))
+        imgui.same_line()
+        for k, (name, label, *_rest) in enumerate(self.RAIN_SETS):
             if name == kind:
                 if imgui.button(tr(label) + f"##wxr{k}"):
-                    self._wx_amount, self._wx_rsnd, self._wx_rainvol, self._wx_splash = amount, snd, vol, splash
-                    if kind == "storm":
-                        self._wx_tsnd, self._wx_thunder = ("far", 60) if snd == "steady" else ("both", 100)
+                    self._wx_rain_set(k)
                 imgui.same_line()
         imgui.new_line()
+        self._wx_picture_ui("rain", "_wx_rpic", "_wx_rsize", self.RAIN_LOOKS, "picture of the drops", "_wx_rlen")
+        if self._wx_rpic != "game":
+            _, v = ui.drag_float("width of the drops (cm)##wxrz", float(self._wx_rsize), 0.05, 0.5, 60.0)
+            self._wx_rsize = float(max(0.5, min(60.0, v)))
+            _, v = ui.drag_float("how long they are drawn (times their width)##wxrl", float(self._wx_rlen), 0.1, 0.0, 40.0)
+            self._wx_rlen = float(max(0.0, min(40.0, v)))
+            _, v = imgui.slider_int(tr("how fast the drops fall (cm/s)") + "##wxrf", int(self._wx_rfall), 300, 3000)
+            self._wx_rfall = int(v)
+            self._wx_wind_ui("_wx_rwind", "_wx_rturn", 1500)
+            self._wx_stops_ui("rain")
+        else:
+            imgui.text_disabled(tr("The game's own drop: straight down, its size fixed. With another picture: size, speed and wind."))
         _, v = imgui.slider_int(tr("how much it rains (% of the drops)") + "##wxamt", int(self._wx_amount), 10, 100)
         self._wx_amount = int(v)
         self._wx_splash_ui(w)
@@ -1581,41 +1865,337 @@ class MorePanels(ModePanels, PlusPanels):
                 self.rebake()
         imgui.text_wrapped(tr("The sounds go with the map's zip, for this map only: the game's own and the other maps stay as they are."))
 
+    def _wx_bolts_ui(self, w: dict) -> None:
+        """The storm's lightning that falls on the map (vtoy/lightning.py)."""
+        _, self._wx_bolt = imgui.checkbox(tr("Lightning that falls on the map") + "##wxbolt", bool(self._wx_bolt))
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("Now and then a bolt strikes the floor under the open sky: a second of sparks on the spot, the bolt, its thunder and a "
+                                 "burnt mark that smokes and fades. All the players see the same one. Under a roof nothing happens to anybody."))
+        imgui.same_line()
+        if imgui.button(tr("Try a bolt") + "##wxbolttry"):
+            self._try(self.bolt_try)
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("One falls in front of the camera, with its sounds, as the game will draw it. Nothing of the map changes."))
+        if not self._wx_bolt:
+            return
+        b = self._wx_bolts
+        if not imgui.tree_node(tr("Options of the lightning") + "###wxboltfine"):
+            return
+        lo, hi = (int(round(x)) for x in b["every"])
+        imgui.set_next_item_width(240)
+        _, v = imgui.slider_int(tr("seconds between bolts, at least") + "##wxb0", lo, 3, 300)
+        lo = int(v)
+        hi = max(hi, lo)
+        imgui.set_next_item_width(240)
+        _, v = imgui.slider_int(tr("seconds between bolts, at most") + "##wxb1", hi, 3, 300)
+        b["every"] = [lo, max(lo, int(v))]
+        imgui.set_next_item_width(240)
+        _, v = imgui.slider_int(tr("% that falls near somebody outdoors") + "##wxb2", int(b["near"]), 0, 100)
+        b["near"] = int(v)
+        imgui.set_next_item_width(240)
+        _, v = imgui.slider_float(tr("none nearer than this to a start point (metres)") + "##wxb6", float(b["starts"]), 0.0, 30.0, "%.1f")
+        b["starts"] = round(float(v), 1)
+        imgui.set_next_item_width(240)
+        _, v = imgui.slider_int(tr("seconds to the first one of the match") + "##wxb7", int(round(b["first"])), 1, 300)
+        b["first"] = float(v)
+        imgui.set_next_item_width(240)
+        _, v = imgui.slider_float(tr("seconds of warning before it falls") + "##wxb8", float(b["warn"]), 0.2, 5.0, "%.1f")
+        b["warn"] = round(float(v), 1)
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("The time there is to run away from the spot."))
+        _, b["sparks"] = imgui.checkbox(tr("sparks on the spot where it will fall") + "##wxb11", bool(b["sparks"]))
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("Unticked: nothing is seen before it falls. Only its sound is heard, coming from the spot."))
+        imgui.set_next_item_width(240)
+        _, v = imgui.slider_int(tr("seconds the burnt mark stays") + "##wxb9", int(round(b["mark"])), 3, 300)
+        b["mark"] = float(v)
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("It fades in its last 6 seconds. At most 8 marks are seen at the same time: with a new one, the oldest goes."))
+        _, b["damage"] = imgui.checkbox(tr("it burns whoever it hits") + "##wxb3", bool(b["damage"]))
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("He dies burnt, as by the flamethrower. Nobody gets a point for it and none is taken off him. "
+                                 "In Congelados (Freeze Tag) he is left in the ice. Unticked: only to be seen."))
+        if b["damage"]:
+            imgui.set_next_item_width(240)
+            _, v = imgui.slider_float(tr("it kills up to (metres)") + "##wxb4", float(b["radius"]), 0.5, 10.0, "%.1f")
+            b["radius"] = round(float(v), 1)
+            if imgui.is_item_hovered():
+                imgui.set_tooltip(tr("Whoever is this near dies at once."))
+            imgui.set_next_item_width(240)
+            _, v = imgui.slider_float(tr("it takes some life up to (metres)") + "##wxb5", float(max(b["hurt"], b["radius"])), 0.5, 20.0, "%.1f")
+            b["hurt"] = round(float(max(v, b["radius"] + 0.1)), 1)
+            imgui.set_next_item_width(240)
+            _, v = imgui.slider_int(tr("life it takes off without killing, at most") + "##wxb10", int(b["most"]), 0, 99)
+            b["most"] = int(v)
+            if imgui.is_item_hovered():
+                imgui.set_tooltip(tr("Right beside where it kills; the farther, the less. He burns for some 3 seconds and it goes little by little; it never takes the last point."))
+        imgui.tree_pop()
+
+    TORNADO_LOOKS = (("earth", "earth and dust (brown)"), ("gray", "cloud (grey)"), ("sand", "sand"), ("water", "water"), ("snow", "snow"))
+    TORNADO_TIPS = ("3 m wide. It draws whoever is nearer than 3 m, lifts him a little and drops him near. The fall does no harm.",
+                    "5 m wide. It draws from 5 m, lifts to some 4 m and throws some 10 m away. The fall does hardly any harm.",
+                    "8 m wide. It draws from 8 m, takes him round several times up to 8 m high and throws him far. The fall takes off some 40 of life.",
+                    "12 m wide. It draws from 12 m, lifts to some 13 m. The fall takes off half the life or more: it kills whoever was hurt.",
+                    "18 m wide. It draws from 20 m, takes him across the map from more than 15 m high. The fall nearly always kills.")
+
+    def _wx_tornado_ui(self) -> None:
+        """A tornado now and then, with any weather or with none (vtoy/lightning.py, TORNADO)."""
+        from .. import lightning
+        if self._wx_twist is None:
+            self._wx_twist = lightning.full({"tornado": {}})["tornado"]
+        t = self._wx_twist
+        imgui.separator()
+        _, self._wx_tw = imgui.checkbox(tr("Tornado") + "##wxtw", bool(self._wx_tw))
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("With any weather or with none. It goes about the part of the map that is played, the same one for all the players. Whoever is "
+                                 "near is drawn to it, lifted, taken round and thrown somewhere else. Under a roof it catches nobody. The bots too are lifted and thrown."))
+        imgui.same_line()
+        if imgui.button(tr("Try a tornado") + "##wxtwtry"):
+            self._try(self.tornado_try)
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("One in front of the camera, with its sound, as the game will draw it (there it goes about the map): one of the strengths and pictures ticked. Nothing of the map changes."))
+        if getattr(self, "_twist", None):
+            imgui.same_line()
+            if imgui.button(tr("Stop") + "##wxtwstop"):
+                self.tornado_stop()
+        if not self._wx_tw:
+            return
+        if not imgui.tree_node(tr("Options of the tornado") + "###wxtwfine"):
+            return
+        imgui.text(tr("Strength:"))
+        for f in range(1, 6):
+            imgui.same_line()
+            ch, on = imgui.checkbox("F" + str(f) + f"##wxtwf{f}", f in t["force"])
+            if imgui.is_item_hovered():
+                imgui.set_tooltip(tr(self.TORNADO_TIPS[f - 1]))
+            if ch and (on or len(t["force"]) > 1):           # (one at least)
+                t["force"] = sorted(set(t["force"]) | {f}) if on else [x for x in t["force"] if x != f]
+        imgui.same_line()
+        if imgui.button(tr("any, by chance") + "##wxtwany"):
+            t["force"] = [1, 2, 3, 4, 5]
+        imgui.set_next_item_width(240)
+        _, v = imgui.slider_int(tr("% of being the giant one (three times the F5)") + "##wxtw8", int(t["giant"]), 0, 100)
+        t["giant"] = int(v)
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("Each one that is born has this chance of being the giant one instead of the strengths ticked. 54 m wide: it draws from 40 m, lifts "
+                                 "more than 25 m high and the fall kills. On a small map it may find no room: then an ordinary one comes."))
+        imgui.same_line()
+        if imgui.button(tr("Try the giant one") + "##wxtwbig"):
+            self._try(self.tornado_try, True)
+        imgui.text(tr("Picture:"))
+        for k, label in self.TORNADO_LOOKS:
+            imgui.same_line()
+            ch, on = imgui.checkbox(tr(label) + "##wxtwl" + k, k in t["looks"])
+            if ch and (on or len(t["looks"]) > 1):
+                t["looks"] = [x for x in lightning.LOOKS if (x in t["looks"] or x == k) and (on or x != k)]
+        if len(t["force"]) > 1 or len(t["looks"]) > 1:
+            imgui.text_disabled(tr("Several ticked: each time one of them, by chance, the same for all the players."))
+        two, three = t["more"]
+        imgui.text(tr("At the same time:"))
+        imgui.set_next_item_width(240)
+        _, v = imgui.slider_int(tr("% of the times two come together") + "##wxtw6", two, 0, 100)
+        two, three = (int(v), min(three, 100 - int(v))) if int(v) != two else (two, three)
+        imgui.set_next_item_width(240)
+        _, v = imgui.slider_int(tr("% of the times three come together") + "##wxtw7", three, 0, 100)
+        two, three = (min(two, 100 - int(v)), int(v)) if int(v) != three else (two, three)
+        t["more"] = [two, three]
+        imgui.set_next_item_width(240)
+        _, v = imgui.slider_int(tr("% of the times two that are together meet and become a stronger one") + "##wxtw9", int(t["merge"]), 0, 100)
+        t["merge"] = int(v)
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("Only when two or three come at the same time. The stronger one takes the other one in and grows to the next strength: two F2, or an F2 and an F1, "
+                                 "make an F3; with an F5 the giant one is made. Whoever goes round in the weaker one goes on in the other. At 0 they never cross."))
+        imgui.same_line()
+        if imgui.button(tr("Try two that meet") + "##wxtwmeet"):
+            self._try(self.tornado_try, False, True)
+        if t["merge"] and not two + three:
+            imgui.text_disabled(tr("Only one comes each time: raise the chances of two or three for them to meet."))
+        imgui.text_disabled(tr("Each time, by chance: one {0} %, two {1} %, three {2} %. Each one has its own strength, picture and way.")
+                            .replace("{0}", str(100 - two - three)).replace("{1}", str(two)).replace("{2}", str(three)))
+        lo, hi = (int(round(x)) for x in t["every"])
+        ch, on = imgui.checkbox(tr("there is always one") + "##wxtw0", hi <= 0)
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("As one goes, the next one is born somewhere else. Unticked: it comes now and then."))
+        if ch:
+            lo, hi = (0, 0) if on else (120, 180)
+        if hi > 0:
+            imgui.set_next_item_width(240)
+            _, v = imgui.slider_int(tr("seconds without a tornado, at least") + "##wxtw1", max(5, lo), 5, 900)
+            lo = int(v)
+            hi = max(hi, lo)
+            imgui.set_next_item_width(240)
+            _, v = imgui.slider_int(tr("seconds without a tornado, at most") + "##wxtw2", hi, 5, 900)
+            hi = max(lo, int(v))
+        t["every"] = [float(lo), float(hi)]
+        imgui.set_next_item_width(240)
+        _, v = imgui.slider_int(tr("seconds to the first one of the match") + "##wxtw3", int(round(t["first"])), 1, 600)
+        t["first"] = float(v)
+        imgui.set_next_item_width(240)
+        _, v = imgui.slider_int(tr("seconds it lasts") + "##wxtw4", int(round(t["lasts"])), 12, 300)
+        t["lasts"] = float(v)
+        _, t["fall"] = imgui.checkbox(tr("the fall takes life off, by its height") + "##wxtw5", bool(t["fall"]))
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("Unticked: it takes him somewhere else and he lands unharmed, whatever the strength."))
+        ch, on = imgui.checkbox(tr("a siren before it comes") + "##wxtws", t["siren"] > 0)
+        if ch:
+            t["siren"] = 8 if on else 0
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("The town's siren is heard all over the map some seconds before, so that there is time to get under a roof. When several come together it sounds once."))
+        if t["siren"]:
+            imgui.set_next_item_width(240)
+            _, v = imgui.slider_int(tr("seconds before the tornado") + "##wxtws2", int(t["siren"]), 3, 30)
+            t["siren"] = int(v)
+            self._wx_listen("wxsiren", (0,), lambda _n: lightning._assets("sounds", lightning.SIREN + ".ogg"), False, False)
+        imgui.tree_pop()
+
+    def tornado_try(self, giant: bool = False, meet: bool = False) -> str:
+        """Tornados in front of the camera of the 3D view, for 20 seconds: as many, as strong and as they look by the chances chosen.  ``giant``: that one, alone;
+        ``meet``: two that go to each other and become one."""
+        import random
+        import time
+        from .. import lightning, tornadoview
+        t = self._wx_twist
+        r = random.randrange(100)
+        n = 1 if giant else 2 if meet else 3 if r < t["more"][1] else 2 if r < sum(t["more"]) else 1
+        out = []
+        for i in range(n):
+            force, look = random.choice(t["force"]), random.choice(t["looks"])
+            if giant or random.randrange(100) < t["giant"]:
+                force = lightning.GIANT
+            near = {1: 900, 2: 1400, 3: 2200, 4: 3200, 5: 4500, lightning.GIANT: 8500}[force]
+            side = (0.0,) if n == 1 else (-0.8, 0.8) if meet else (-0.45, 0.45) if n == 2 else (0.0, -0.6, 0.6)
+            try:
+                out.append(self._in_front([near, near * 3 // 4, near * 5 // 4, near // 2, near * 2],
+                                          lambda x, z, height: tornadoview.Tornado(x, z, height, force, look, 20.0, True), side[i]))
+            except ValueError:                               # (no floor on that side)
+                if i == n - 1 and not out:
+                    raise
+        meets = 0
+        if meet:
+            if len(out) < 2:
+                raise ValueError(tr("there is no room for two in front of the camera"))
+            a, b = sorted(out, key=lambda o: -o.force)
+            half = tuple((p + q) / 2 for p, q in zip(a.a, b.a))
+            a.goes, b.goes = (half, 3000, 8000), (half, 3000, 8000)
+            near = (a.l0[0] + b.l0[0] + 8) * 100
+            meets = next((k for k in range(3500, 8001, 50) if np.hypot(*np.subtract(a.place(k), b.place(k))) < near), 8000)
+        self._twist = [out, time.time(), False, meets]
+        return ""
+
+    def tornado_stop(self) -> None:
+        self._twist = None
+        if getattr(self, "snd_name", "") == "tornado":
+            self.audio.stop()
+            self.snd_name = ""
+
+    def _twist_draw(self, cam, right, up) -> None:
+        import time
+        from .. import lightning
+        some, t0, said, meets = self._twist
+        t = int((time.time() - t0) * 1000)
+        if meets and t >= meets:                             # (the first one, not the weaker)
+            a, b = sorted(some, key=lambda o: -o.force)
+            a.goes, a.a, a.stay = None, a.place(meets), True
+            b.goes, b.a = None, b.place(meets)
+            a.take_in(b, meets)
+            self._twist[2:] = said, meets = False, 0
+        some = [one for one in some if not one.over(t)]
+        if not some:
+            self.tornado_stop()
+            return
+        if not said:
+            self._twist[2] = True
+            self.snd_name = "tornado"
+            self.audio.play(lightning._assets("sounds", lightning.TORNADO_SOUNDS[max(one.force for one in some) - 1] + ".ogg"), loop=True)
+        F = np.array([1.0, 1.0, -1.0])
+        c = np.asarray(cam, float) * F
+        for one in sorted(some, key=lambda o: -float(np.hypot(o.place(t)[0] - c[0], o.place(t)[1] - c[2]))):      # the farthest first
+            tex = self._wx_texture(one.texture)
+            for q in one.frame(t, c, np.asarray(right) * F, np.asarray(up) * F):
+                q[..., 2] *= -1
+                self.gl.draw_quads(tex, q)
+
+    def bolt_try(self) -> str:
+        """A bolt in front of the camera of the 3D view."""
+        import time
+        from .. import boltview
+        b = self._wx_bolts or {}
+        self._bolt = [self._in_front((1400, 1000, 1900, 700, 2600, 400, 3500, 5000), lambda x, z, height: boltview.Bolt(
+            x, z, height, float(b.get("warn", 1.0)), min(20.0, float(b.get("mark", 40.0))), bool(b.get("sparks", True)))), time.time(), 0]
+        return ""
+
+    def _in_front(self, how_far, make, side: float = 0.0):
+        """What ``make``(x, z, height) makes on the floor in front of the camera, the first of ``how_far`` (cm) where one sees it;
+        ``side``: to the right (or to the left, below 0) of there, as many times as far."""
+        from .. import boltview
+        st = self.state
+        hm = st.heightmap_seen() if st.scene is not None else None
+        if hm is None:
+            raise ValueError(tr("open a map first"))
+        F = np.array([1.0, 1.0, -1.0])
+        cam = np.asarray(st.camera.pos, float) * F
+        view = getattr(self.gl, "_view", None)
+        ahead = -np.asarray(view[2, :3], float) * F if view is not None else np.array([0.0, 0.0, 1.0])
+        way = ahead * [1, 0, 1]
+        n = float(np.linalg.norm(way))
+        way = way / n if n > 0.05 else np.array([0.0, 0.0, 1.0])
+        height = boltview.top_of(hm.triangles())
+        first = None
+        for far in how_far:                                  # on the floor one sees, better than on a roof or far below
+            p = cam + (way + np.array([way[2], 0.0, -way[0]]) * side) * far
+            y = height(p[0], p[2])
+            if y is None:
+                continue
+            one = make(p[0], p[2], height)
+            first = first or one
+            if -4000 < y - cam[1] < 50:
+                first = one
+                break
+        if first is None:
+            raise ValueError(tr("there is no floor in front of the camera: look at the map from inside"))
+        return first
+
+    def _bolt_draw(self, cam, right, up) -> None:
+        import time
+        from .. import lightning
+        bolt, t0, said = self._bolt
+        t = int((time.time() - t0) * 1000)
+        if bolt.over(t):
+            self._bolt = None
+            return
+        F = np.array([1.0, 1.0, -1.0])
+        c = np.asarray(cam, float) * F
+        thunder = bolt.warn + float(np.hypot(bolt.x - c[0], bolt.z - c[2])) / 34.0
+        if said == 0 or said == 1 and t >= thunder:
+            self._bolt[2] += 1
+            self.snd_name = ""
+            self.audio.play(lightning._assets("sounds", lightning.SOUNDS[said] + ".ogg"), loop=False)
+        tex = self._wx_texture(lightning.TEXTURE)
+        view = self.gl._view
+        for kind, q in bolt.frame(t, c, np.asarray(right) * F, np.asarray(up) * F, -np.asarray(view[2, :3], float) * F):
+            q = q.copy()
+            q[..., 2] *= -1
+            self.gl.draw_quads(tex, q, kind != "over", kind == "flash")
+
     SNOW_KINDS = (("real", "real: loose flakes"), ("big", "real: big wet flakes"), ("fine", "real: fine, like powder"),
                   ("soft", "real: out of focus, as filmed"), ("crystals", "drawn crystals (HD)"))
 
+    # name, how fast it falls, wind, sound, % of the flakes, picture, its size
+    SNOW_SETS = (("Light snow", 80, 0, "breeze", 50, "fine", 6.0), ("Snowfall", 120, 60, "snow", 80, "real", 8.0), ("Big flakes", 90, 20, "hush", 80, "big", 11.0),
+                 ("Moderate snow", 300, 90, "snow", 100, "real", 8.0), ("Blizzard", 600, 1300, "blizzard", 100, "soft", 6.0))
+
+    def _wx_snow_set(self, k: int) -> None:
+        _label, self._wx_ssp, self._wx_swind, self._wx_ssnd, self._wx_amount, self._wx_pic, self._wx_size = self.SNOW_SETS[k]
+        self._wx_splash = False
+
     def _wx_snow_ui(self, kind: str, w: dict) -> None:
         st = self.state
-        for k, (label, fall, wind, snd, amount, pic, size) in enumerate((
-                ("Light snow", 80, 0, "breeze", 50, "fine", 6.0), ("Snowfall", 120, 60, "snow", 80, "real", 8.0),
-                ("Big flakes", 90, 20, "hush", 80, "big", 11.0), ("Moderate snow", 300, 90, "snow", 100, "real", 8.0),
-                ("Blizzard", 600, 1300, "blizzard", 100, "soft", 6.0))):
+        for k, one in enumerate(self.SNOW_SETS):
             if k:
                 imgui.same_line()
-            if imgui.button(tr(label) + f"##wxp{k}"):
-                self._wx_ssp, self._wx_swind, self._wx_ssnd, self._wx_amount, self._wx_splash = fall, wind, snd, amount, False
-                self._wx_pic, self._wx_size = pic, size
-        names = [k for k, _l in self.SNOW_KINDS]
-        own = st.own_snow_pictures()
-        if self._wx_pic not in names and self._wx_pic not in own:
-            own.append(self._wx_pic)
-        every = names + own
-        ch, i = ui.combo("picture of the snow##wxpic", every.index(self._wx_pic),
-                         [tr(x) for _k, x in self.SNOW_KINDS] + [tr("mine: {0}").replace("{0}", x[len(st.OWN_SNOW):-4]) for x in own])
-        self._wx_pic = every[i]
-        if ch and self._wx_pic in st.SNOW_PICTURES:
-            self._wx_size = st.SNOW_PICTURES[self._wx_pic][2]
-        self._wx_picture()
-        if imgui.button(tr("My own picture...") + "##wxown"):
-            from .editor import pick_file
-            p = pick_file("Picture of a snowflake", [("Pictures", "*.png *.jpg *.jpeg *.bmp *.tga *.dds *.tex"), (tr("All files"), "*.*")])
-            if p:
-                self._wx_own(p)
-        self.tex_pick_button("wxsnow", self._wx_own)
-        imgui.same_line()
-        _, self._wx_four = imgui.checkbox(tr("it has 4 flakes (2 x 2)") + "##wxfour", bool(getattr(self, "_wx_four", False)))
-        if imgui.is_item_hovered():
-            imgui.set_tooltip(tr("White on a transparent background is best; without transparency the background is taken off by itself."))
+            if imgui.button(tr(one[0]) + f"##wxp{k}"):
+                self._wx_snow_set(k)
+        self._wx_picture_ui("snow", "_wx_pic", "_wx_size", self.SNOW_KINDS, "picture of the snow")
         _, v = ui.drag_float("size of the flakes (cm)##wxsz", float(self._wx_size), 0.1, 2.0, 30.0)
         self._wx_size = float(max(2.0, min(30.0, v)))
         _, v = imgui.slider_int(tr("how much it snows (% of the flakes)") + "##wxamt", int(self._wx_amount), 10, 100)
@@ -1624,43 +2204,151 @@ class MorePanels(ModePanels, PlusPanels):
         if imgui.is_item_hovered():
             imgui.set_tooltip(tr("80 light snow, 300 moderate, 600 and up a blizzard."))
         self._wx_ssp = int(v)
-        _, v = imgui.slider_int(tr("wind (sideways, cm/s; 0 = straight down)") + "##wxwd", int(self._wx_swind), 0, 1500)
-        self._wx_swind = int(v)
-        _, self._wx_stops = imgui.checkbox(tr("it stops now and then (unticked: it never stops)") + "##wxstp", bool(self._wx_stops))
-        if self._wx_stops:
-            _, v = imgui.slider_int(tr("seconds it snows") + "##wxon", int(self._wx_on), 10, 600)
-            self._wx_on = int(v)
-            _, v = imgui.slider_int(tr("seconds without snow") + "##wxoff", int(self._wx_off), 5, 600)
-            self._wx_off = int(v)
-            imgui.text_disabled(tr("It comes and goes little by little (4 s), the wind with it."))
+        self._wx_wind_ui("_wx_swind", "_wx_sturn", 1500)
+        self._wx_stops_ui("snow")
         self._wx_splash_ui(w)
         self.snow_sound_ui()
         imgui.text_disabled(tr("The wind sounds are made by the editor and go with the map's zip (hqwavs/, lqwavs/)."))
 
-    def _wx_own(self, src: str) -> None:
-        name = self._try(self.state.own_snow_picture, src, bool(getattr(self, "_wx_four", False)))
+    SAND_LOOKS = (("earth", "earth (brown)"), ("desert", "desert sand"), ("red", "reddish soil"), ("dust", "pale dust, few grains"), ("straw", "dust with straws and dry leaves"),
+                  ("ash", "ash and soot"))
+    SAND_WINDS = (("none", "no sound"), ("wind", "wind full of sand"), ("waves", "gusts of sand that come and go"), ("grains", "grains that tap and hiss"),
+                  ("storm", "strong sandstorm (it roars)"), ("howl", "it howls between the houses"), ("dunes", "soft, over the dunes"),
+                  ("canyon", "canyon (wide and hollow)"), ("street", "empty town (shutters, signs, sheet metal)"))
+
+    # name, picture, wind, fall, % of sand, dust, sound, volume, metres one sees
+    SAND_SETS = (("Blowing dust", "dust", 350, 25, 45, 0.30, "dunes", 80, 120), ("Wind with earth", "earth", 750, 40, 70, 0.45, "wind", 80, 80),
+                 ("Empty town", "straw", 600, 45, 55, 0.35, "street", 90, 100), ("Sandstorm", "desert", 1200, 40, 100, 0.65, "waves", 100, 45),
+                 ("Strong sandstorm", "earth", 1900, 50, 100, 0.90, "storm", 100, 25))
+
+    def _wx_sand_set(self, k: int) -> None:
+        from ..weatherlooks import PICTURES
+        _label, self._wx_apic, self._wx_awind, self._wx_afall, self._wx_amount, self._wx_adust, self._wx_asnd, self._wx_avol, self._wx_haze = self.SAND_SETS[k]
+        self._wx_asize, self._wx_alen, self._wx_splash = *PICTURES["sand"][self._wx_apic][2:], False
+
+    def _wx_sand_ui(self, kind: str, w: dict) -> None:
+        """The sandstorm: earth or sand that crosses from one side, its clouds of dust, its sound and its haze."""
+        st = self.state
+        for k, one in enumerate(self.SAND_SETS):
+            if k not in (0, 3):
+                imgui.same_line()
+            if imgui.button(tr(one[0]) + f"##wxa{k}"):
+                self._wx_sand_set(k)
+        self._wx_picture_ui("sand", "_wx_apic", "_wx_asize", self.SAND_LOOKS, "picture of the sand", "_wx_alen")
+        self._wx_wind_ui("_wx_awind", "_wx_aturn", 3000, "how fast it crosses (cm/s, from one side to the other)")
+        _, v = imgui.slider_int(tr("how much it falls as it goes (cm/s)") + "##wxaf", int(self._wx_afall), 0, 400)
+        self._wx_afall = int(v)
+        _, v = imgui.slider_int(tr("how much sand (%)") + "##wxamt", int(self._wx_amount), 10, 100)
+        self._wx_amount = int(v)
+        _, v = imgui.slider_int(tr("how thick the clouds of dust are (%)") + "##wxad", int(round(self._wx_adust * 100)), 0, 100)
+        self._wx_adust = v / 100.0
+        _, v = ui.drag_float("size of the handfuls of sand (cm)##wxaz", float(self._wx_asize), 0.2, 5.0, 90.0)
+        self._wx_asize = float(max(5.0, min(90.0, v)))
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("The clouds of dust are 9 times as big."))
+        self._wx_stops_ui("sand")
+        self._wx_splash_ui(w)
+        kinds = [k for k, _l in self.SAND_WINDS]
+        _, k = ui.combo("sound of the sandstorm##wxas", kinds.index(self._wx_asnd) if self._wx_asnd in kinds else 0, [tr(x) for _k, x in self.SAND_WINDS])
+        self._wx_asnd = kinds[k]
+        if k:
+            _, v = imgui.slider_int(tr("volume of the sandstorm %") + "##wxav", int(self._wx_avol), 5, 100)
+            self._wx_avol = int(v)
+            self._wx_listen("wxsand", (self._wx_asnd, self._wx_avol), st.sand_preview, bool(imgui.is_item_active()))
+        elif getattr(self, "snd_name", "") == "wxsand":
+            self.audio.stop()
+            self.snd_name = ""
+        imgui.separator()
+        _, v = imgui.slider_int(tr("haze: one sees this far (metres)") + "##wxah", int(self._wx_haze), 10, 200)
+        self._wx_haze = int(v)
+        if imgui.button("Put the haze on this map (its fog)##wx"):
+            self._try(st.sand_haze, self._wx_apic, float(self._wx_haze))
+            self.rebake()
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr("The map's fog in the colour of the sand: what is far away fades into the dust. It is the scene's fog: Undo or Sky and fog change it back."))
+        imgui.text_disabled(tr("It crosses from one side, not from the sky, and none is seen under a roof. Its sound and picture go with the map's zip."))
+
+    def _wx_wind_ui(self, wind: str, turn: str, most: int, label: str = "wind (sideways, cm/s; 0 = straight down)") -> None:
+        _, v = imgui.slider_int(tr(label) + "##" + wind, int(getattr(self, wind)), 0, most)
+        setattr(self, wind, int(v))
+        if v:
+            _, v = imgui.slider_int(tr("side it comes from (degrees)") + "##" + turn, int(getattr(self, turn)), 0, 355)
+            setattr(self, turn, int(v))
+
+    def _wx_stops_ui(self, kind: str) -> None:
+        _, self._wx_stops = imgui.checkbox(tr("it stops now and then (unticked: it never stops)") + "##wxstp", bool(self._wx_stops))
+        if self._wx_stops:
+            _, v = imgui.slider_int(tr({"snow": "seconds it snows", "sand": "seconds it blows"}.get(kind, "seconds it rains")) + "##wxon", int(self._wx_on), 10, 600)
+            self._wx_on = int(v)
+            _, v = imgui.slider_int(tr("seconds without snow" if kind == "snow" else "seconds it stops") + "##wxoff", int(self._wx_off), 5, 600)
+            self._wx_off = int(v)
+            imgui.text_disabled(tr("It comes and goes little by little (4 s), the wind with it."))
+
+    def _wx_picture_ui(self, kind: str, at: str, size: str, looks: tuple, label: str, length: str = "") -> None:
+        """Which picture (the editor's or one's own), seen here at once; choosing it writes nothing: Apply does."""
+        from .. import weatherlooks as wl
+        st = self.state
+        names, own = [k for k, _l in looks], st.own_snow_pictures(kind)
+        cur = getattr(self, at)
+        if cur not in names and cur not in own:
+            own.append(cur)
+        every = names + own
+        ch, i = ui.combo(f"{label}##{at}", every.index(cur), [tr(x) for _k, x in looks] + [tr("mine: {0}").replace("{0}", x[len(wl.OWN[kind]):-4]) for x in own])
+        cur = every[i]
+        setattr(self, at, cur)
+        if ch and cur in wl.PICTURES[kind]:
+            setattr(self, size, wl.PICTURES[kind][cur][2])
+            if length:
+                setattr(self, length, wl.PICTURES[kind][cur][3])
+        name = self.GAME_DROP[0] if cur == "game" else wl.PICTURES[kind].get(cur, (cur,))[0]
+        if cur != "game" or st.fs.find("texs/" + name):
+            self._wx_picture(kind, name)
+        if imgui.button(tr("My own picture...") + "##wxown" + kind):
+            from .editor import pick_file
+            p = pick_file("Picture of the snow, the drop or the sand", [("Pictures", "*.png *.jpg *.jpeg *.bmp *.tga *.dds *.tex"), (tr("All files"), "*.*")])
+            if p:
+                self._wx_own(p, kind)
+        self.tex_pick_button("wx" + kind, lambda p, k=kind: self._wx_own(p, k))
+        imgui.same_line()
+        _, self._wx_four = imgui.checkbox(tr("it has 4 pictures (2 x 2)") + "##wxfour" + kind, bool(getattr(self, "_wx_four", False)))
+        if imgui.is_item_hovered():
+            imgui.set_tooltip(tr({"rain": "A drop as one sees it fall, on a transparent background. With 4: the lower end of each drop up.",
+                                  "sand": "A cloud of dust, on a transparent background: its grains are made in its colour. With 4: two clouds above, two handfuls of "
+                                          "grains below."}.get(kind, "White on a transparent background is best; without transparency the background is taken off by itself.")))
+
+    def _wx_own(self, src: str, kind: str = "snow") -> None:
+        name = self._try(self.state.own_snow_picture, src, bool(getattr(self, "_wx_four", False)), kind)
         if name:
             self.gl.forget_texture(name)                    # (made again from another picture of the same name)
-            if hasattr(self, "_wx_shown"):
-                self._wx_shown = ("", self._wx_shown[1])
-            self._wx_pic = name
+            made = self.__dict__.setdefault("_wx_texs", {})
+            self.gl.delete_later([made.pop(k) for k in [k for k in made if k[0] == name]])
+            self._wx_shown = ("", getattr(self, "_wx_shown", ("", 0))[1])
+            setattr(self, {"snow": "_wx_pic", "rain": "_wx_rpic", "sand": "_wx_apic"}[kind], name)
 
-    def _wx_picture(self) -> None:
-        """The flakes chosen, over grey."""
+    def _wx_picture(self, kind: str, name: str) -> None:
+        """The picture chosen, over grey (a drop's the way it is seen falling)."""
+        from ..tex import Texture
         from .editor import image
-        if getattr(self, "_wx_shown", ("",))[0] != self._wx_pic:
+        if getattr(self, "_wx_shown", ("",))[0] != name:
+            old = getattr(self, "_wx_shown", ("", 0))[1]
+            self._wx_shown = (name, 0)
+            if old:
+                self.gl.delete_later([old])
             try:
-                tex = self.state.fs.texture(os.path.basename(self.state.make_snow_texture(self.state.SNOW_PICTURES.get(self._wx_pic, (self._wx_pic,))[0])))
-                a = np.asarray(tex.decode(), np.float32)[::2, ::2]
+                a = np.asarray(Texture.load(self.state.weather_picture_file(name)).decode(), np.float32)
+                if name == self.GAME_DROP[0]:                 # (32 x 32, hardly there: larger and stronger, to be seen here)
+                    from PIL import Image
+                    a = np.array(Image.fromarray(a.astype(np.uint8), "RGBA").resize((256, 256), Image.BICUBIC), np.float32)
+                    a[..., 3] *= 255.0 / max(1.0, float(a[..., 3].max()))
+                else:
+                    a = a[::2, ::2]
+                if kind == "rain":
+                    a = a[::-1]
                 al = a[..., 3:] / 255.0
                 rgba = np.dstack([a[..., :3] * al + np.array([62.0, 70.0, 84.0]) * (1 - al), np.full(a.shape[:2], 255.0)]).astype(np.uint8)
-                old = getattr(self, "_wx_shown", ("", 0))[1]
-                if old:
-                    self.gl.delete_later([old])
-                self._wx_shown = (self._wx_pic, self.gl.upload_rgba(np.ascontiguousarray(rgba)))
+                self._wx_shown = (name, self.gl.upload_rgba(np.ascontiguousarray(rgba)))
             except Exception as e:
-                self._wx_shown = (self._wx_pic, 0)
-                self.log(f"{self._wx_pic}: {e}")
+                self.log(f"{name}: {e}")
         if self._wx_shown[1]:
             image(self._wx_shown[1], 160 * self.ui_scale())
 

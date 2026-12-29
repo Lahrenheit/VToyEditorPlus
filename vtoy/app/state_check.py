@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import List, Optional
 
-from .. import audio, dllpatch, freezetag, legacy, vpk
+from .. import audio, dllpatch, freezetag, legacy, lightning, vpk
 from .. import settings as _settings
 from ..language import tr
 
@@ -137,6 +137,9 @@ class CheckOps:
             out = ["texs/" + t] if t else []
             for n in dllpatch.shower_sound_names(d):
                 out += [x for x in audio.game_ogg_names("wavs/" + os.path.basename(n.replace("\\", "/"))) if x not in out]
+            falls = lightning.settings(d)
+            if falls:
+                out += lightning.files(falls)
             return out
         except (OSError, ValueError):
             return []
@@ -175,4 +178,7 @@ class CheckOps:
         for low, n in gone.items():
             what = tr("its game mode does not start") if low == main.lower() else tr("that object does not come out")
             rows.append(row("dll", "error", tr("{0} is not in the game's DLL folder: {1}").replace("{0}", n).replace("{1}", what)))
+        if main.lower().startswith("mp_freezetag_") and freezetag.STANDARD.lower() not in have and self._has_bots():
+            rows.append(row("dll", "warning", tr("{0} is not in the game's DLL folder: the bots do not know who is frozen on this map")
+                            .replace("{0}", freezetag.STANDARD)))
         return rows

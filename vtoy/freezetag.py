@@ -31,7 +31,7 @@ BASE_DLL = "mp_deathMatchTeam.dll"
 NAME = "mp_FreezeTag"               # the mode's DLL, the same for every map with the usual rules: mp_FreezeTag.dll; a map with
 STANDARD = NAME + ".dll"            # its own (rules, weapons, weather): mp_FreezeTag_<map>.dll (maps: mp_cont_...)
 OLD_NAME = "mp_Congelados"          # (what they were called in 1.0.58 and 1.0.59)
-VERSION = 20                        # of the mode: one more with every change of its code, rules or texts (after TAG): of two
+VERSION = 21                        # of the mode: one more with every change of its code, rules or texts (after TAG): of two
 #                                     mp_FreezeTag.dll the installer keeps the newer one
 BOTS_READ = 7                       # the version BOTS.DLL asks for, the byte after TAG: what it reads (VIEW) stays as it was in that
 #                                     one, whatever ours is.  The section has to be at 0x12000 of the DLL, too
@@ -244,10 +244,18 @@ def strip(data: bytes) -> Optional[bytes]:
         dtor_va = base + struct.unpack_from("<i", d, q + 4)[0]
         off = lambda rva: next(s["ro"] + rva - s["va"] for s in pe.secs if s["va"] <= rva < s["va"] + max(s["vs"], s["rs"]))   # noqa: E731
         o = off(struct.unpack_from("<I", d, pe.pe + 24 + 104)[0])
-        old, n = d.find(d[o:o + 20]), 0                       # the table of before: the same lines, still in its place
-        if not 0 <= old < sec["ro"] or not pe.secs[0]["va"] <= dtor_va - pe.base < pe.secs[0]["va"] + pe.secs[0]["rs"]:
+        old, best, i = -1, 0, d.find(d[o:o + 20], 0, sec["ro"])      # the table of before: the same lines, still in its place.  With weather
+        while i >= 0:                                         # there are two, the game's and the weather's (longer, the last one): that one.  Until
+            n = 0                                             # 1.0.92 it was the game's, and the weather was left without its functions
+            while any(d[i + 20 * n + 12:i + 20 * n + 16]) and d[i + 20 * n:i + 20 * n + 20] == d[o + 20 * n:o + 20 * n + 20]:
+                n += 1
+            if n >= best:
+                old, best = i, n
+            i = d.find(d[o:o + 20], i + 1, sec["ro"])
+        n = 0
+        if old < 0 or not pe.secs[0]["va"] <= dtor_va - pe.base < pe.secs[0]["va"] + pe.secs[0]["rs"]:
             return None
-        while any(d[old + 20 * n + 12:old + 20 * n + 16]) and d[old + 20 * n:old + 20 * n + 20] == d[o + 20 * n:o + 20 * n + 20]:
+        while any(d[old + 20 * n + 12:old + 20 * n + 16]):
             n += 1
         struct.pack_into("<II", d, pe.pe + 24 + 104, pe.va_of(old) - pe.base, 20 * (n + 1))
         struct.pack_into("<II", d, at, dtor_va, run_va)
@@ -262,8 +270,13 @@ def updated(data: bytes, base: Optional[bytes] = None) -> Optional[bytes]:
     (``base`` when that cannot be told).  None: it cannot be told and there is no ``base``."""
     import os
     import tempfile
-    r = settings(data)
+    from . import lightning
+    r, bolts = settings(data), lightning.settings(data)
     if r is None:
+        return None
+    try:
+        data = lightning.strip(data)                          # (what falls on the map: put back over the new one)
+    except ValueError:
         return None
     server = D.imports_of(data, D.SERVER_IMPORT)
     b = strip(data) or base
@@ -275,6 +288,8 @@ def updated(data: bytes, base: Optional[bytes] = None) -> Optional[bytes]:
         with open(src, "wb") as f:
             f.write(b)
         patch(src, dst, r)
+        if bolts is not None:
+            lightning.patch(dst, dst, bolts)
         with open(dst, "rb") as f:
             out = f.read()
     return D.server_dll(out) if server else out

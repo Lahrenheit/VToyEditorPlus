@@ -667,8 +667,8 @@ static void standard(u8* b, P* p) {
     t[n + 16] = 0;
     h = ((u8 * STD (*)(char*)) F(I_LOADDLL))(t);
     if (!h) return;
-    q = h + p->rva;
-    if (h != me && *(u32*)(h + *(u32*)(h + 0x3c) + 0x50) >= p->rva + PARAMS && *(u32*)(q + 0x6fe0) == 0x594f5456 && *(u32*)(q + 0x6fe4) == 0x4552462d
+    q = h + BOTS_AT;                                       /* (not p->rva: with weather before it, ours is farther on) */
+    if (h != me && *(u32*)(h + *(u32*)(h + 0x3c) + 0x50) >= BOTS_AT + PARAMS && *(u32*)(q + 0x6fe0) == 0x594f5456 && *(u32*)(q + 0x6fe4) == 0x4552462d
         && *(u32*)(q + 0x6fe8) == 0x34455a45 && *(u32*)(q + 0x6fec) >= 0xc07) { p->stdll = h; p->std = q + VIEW; }      /* (12 or later: the ones with a window) */
     else ((int STD (*)(void*)) F(I_FREEDLL))(h);
 }

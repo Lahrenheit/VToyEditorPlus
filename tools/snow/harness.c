@@ -3,6 +3,10 @@
 #include "code.h"
 typedef unsigned int u32; typedef unsigned char u8;
 static u8 sec[0x3000] __attribute__((aligned(4096))), sh[0x3d200], eng[0x400], world[64], cam[0x200], kern[0xc0000] __attribute__((aligned(4096)));
+#ifndef SPEED
+#define SPEED 36, -150, 27
+#endif
+static const float speed[3] = { SPEED };
 static int fails, ndraw, nreg, nunreg, same, late; static u32 now_ms;
 static void sys_write(const void* s, int n) { int r; __asm__ volatile("int $0x80" : "=a"(r) : "a"(4), "b"(1), "c"(s), "d"(n) : "memory"); }
 static void puts_(const char* s) { int n = 0; while (s[n]) n++; sys_write(s, n); sys_write("\n", 1); }
@@ -37,7 +41,7 @@ void start(int argc) {
     for (i = 0; i < (int)sizeof CODE; i++) sec[0x2000 + i] = CODE[i];
     { int r; __asm__ volatile("int $0x80" : "=a"(r) : "a"(125), "b"((u32)sec), "c"(0x3000), "d"(7)); }
     { int r; __asm__ volatile("int $0x80" : "=a"(r) : "a"(125), "b"((u32)kern & ~4095u), "c"(0xc0000), "d"(7)); }
-    for (i = 0; i < (int)sizeof ST; i++) sec[0x2c00 + i] = ST[i];
+    for (i = 0; i < (int)sizeof ST; i++) sec[0x2f00 + i] = ST[i];
     *(u32*)(sec + 0xec4) = (u32)&s_tick - (u32)sec; *(u32*)(sec + 0xebc) = (u32)&s_pack - (u32)sec;
     at(0x31d40, reg); at(0x32060, unreg); at(0x324d0, draw); at(0x20fe0, axes);
     *(u32*)(kern + 0xbee20) = 0x7777;
@@ -46,7 +50,7 @@ void start(int argc) {
     c[0] = 5000; c[1] = 300; c[2] = -7000;
     F(0xa8) = F(0xac) = 30000; sh[0x6c] = 1; I(0x3d18c) = 3;
     *(void**)(sh + 0x3d184) = verts; *(void**)(sh + 0x3d188) = tri;
-    I(0x98) = 3000; I(0x9c) = 77; F(0x80) = 36; F(0x84) = -150; F(0x88) = 27; now_ms = 123456;
+    I(0x98) = 3000; I(0x9c) = 77; F(0x80) = speed[0]; F(0x84) = speed[1]; F(0x88) = speed[2]; now_ms = 123456;
     frame();
     CHECK(I(0x98) == 0 && I(0x9c) == 0 && F(0xcc) == 1, "none of the game's own drops, the wind at its volume");
     CHECK(nreg == 1 && nunreg == 1 && I(0x3d18c) == 9 && material == 9, "the flakes' picture registered, the drop's given back");

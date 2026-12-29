@@ -200,6 +200,24 @@ class World:
                 out.update(grid.get((cx, cz), ()))
         return out
 
+    def with_floors(self, quads) -> "World":
+        """This world plus some flat floors [(points (n, 3), normal)]; the world itself stays as it is."""
+        import copy
+        w = copy.copy(self)
+        w.floors = list(self.floors)
+        w._fg = dict(self._fg)
+        for pts, n in quads:
+            pts, n = np.asarray(pts, np.float64), np.asarray(n, np.float64)
+            poly = pts[:, [0, 2]]
+            fl = Floor(poly, (float(n[0]), float(n[1]), float(n[2]), -float(n @ pts[0])),
+                       (float(poly[:, 0].min()), float(poly[:, 1].min()), float(poly[:, 0].max()), float(poly[:, 1].max())))
+            b = fl.bounds
+            for cx in range(int(math.floor(b[0] / CELL)), int(math.floor(b[2] / CELL)) + 1):
+                for cz in range(int(math.floor(b[1] / CELL)), int(math.floor(b[3] / CELL)) + 1):
+                    w._fg[(cx, cz)] = list(w._fg.get((cx, cz), ())) + [len(w.floors)]
+            w.floors.append(fl)
+        return w
+
     # ------------------------------------------------------------------ queries
     def levels_at(self, x: float, z: float, box_tops: bool = True) -> List[float]:
         """Heights of every surface you could stand on at (x, z), highest first."""

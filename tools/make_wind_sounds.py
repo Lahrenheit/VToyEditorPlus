@@ -46,10 +46,11 @@ with tempfile.TemporaryDirectory() as tmp:
             "vtoy_ventisca": audio.make_wind_wav(os.path.join(tmp, "b.wav"), "blizzard")}
     shutil.copyfile(made["vtoy_nieve_viento"], os.path.join(ROOT, "vtoy", "assets", "sounds", "vtoy_nieve_viento.wav"))
     for kind, name in WIND_FILES.items():
-        made[name] = audio.write_wav(audio.wind_wave(kind), os.path.join(tmp, kind + ".wav"))
-    for table, wave_of in ((Ops.RAIN_SOUNDS, weather_sounds.rain_wave), (Ops.THUNDER_FILES, weather_sounds.thunder_wave)):
+        made[name] = audio.write_wav(audio.wind_wave(kind), os.path.join(tmp, name.split("/")[-1] + ".wav"))
+    for table, wave_of in ((Ops.RAIN_SOUNDS, weather_sounds.rain_wave), (Ops.THUNDER_FILES, weather_sounds.thunder_wave),
+                           (Ops.SAND_SOUNDS, weather_sounds.sand_wave)):
         for kind, name in table.items():
-            made[os.path.basename(name)[:-4]] = audio.write_wav(wave_of(kind), os.path.join(tmp, kind + ".wav"))
+            made[os.path.basename(name)[:-4]] = audio.write_wav(wave_of(kind), os.path.join(tmp, name.split("/")[-1] + ".wav"))
     for name, wav in made.items():
         if os.path.isfile(os.path.join(ROOT, "vtoy", "assets", "sounds", name + ".ogg")) and "all" not in sys.argv:
             continue                                       # (made already: the same file)

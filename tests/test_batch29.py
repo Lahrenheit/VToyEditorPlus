@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import zipfile
 
 import numpy as np
@@ -379,6 +380,43 @@ def test_a_module_is_found_by_its_alias():
         assert st.label_with_alias(rec, "x") == "[auto rojo de la esquina] x"
         st.set_alias(rec, "module", "")
         assert rec not in st.find_modules("rojo esquina")
+
+
+@needs_data
+def test_the_invisible_walls_of_another_map_are_imported():
+    """import_walls: ParedT.nfo of a scene or of a .scn file, with their place, size, turn and kind; none twice; or in place of the ones here."""
+    with tempfile.TemporaryDirectory() as tmp:
+        st = _st(tmp, "mp_dm_garaje.scn")
+        maps = st.maps_with_walls()
+        assert maps["mp_dm_plaza.scn"] == 6 and all(maps.values()) and maps == st.maps_with_walls()
+        src = st._wall_modules(st.fs.scene("mp_dm_plaza.scn"))
+        assert {r.clean_name for r in src} == {"mp_Cosa", "mp_Door"}
+        n0, mine = len(st.scene.modules), len(st._wall_modules(st.scene))
+        assert st.walls_of("mp_dm_plaza.scn") == (6, 0, mine)
+        msg = st.import_walls("mp_dm_plaza.scn")
+        new = st.scene.modules[n0:]
+        assert msg.startswith("6 ParedT.nfo imported from mp_dm_plaza.scn") and len(new) == 6 and st.dirty_scene
+        for a, b in zip(src, new):
+            assert np.array_equal(a.parsed.transform, b.parsed.transform) and a.parsed.tail == b.parsed.tail and a.clean_name == b.clean_name
+        names = [str(r.object_name).rstrip("\0").lower() for r in st.scene.modules]
+        assert len(names) == len(set(names))
+        assert st.import_walls("mp_dm_plaza.scn").startswith("0 ParedT.nfo") and len(st.scene.modules) == n0 + 6
+        assert st.walls_of("mp_dm_plaza.scn") == (6, 6, mine + 6)
+        st.save_scene()
+        saved = st._wall_modules(st.fs.scene("mp_dm_garaje.scn"))
+        assert len(saved) == mine + 6
+        # from a file that is not one of the game folder's, in place of the ones here
+        path = os.path.join(tmp, "otro.scn")
+        shutil.copyfile(st.fs.find("scns/mp_b_almacen.scn"), path)
+        time.sleep(0.8)                                       # (two of the same within 0.7 s are one step of Undo)
+        msg = st.import_walls(path, instead=True)
+        assert msg.startswith("10 ParedT.nfo imported from otro.scn") and f"{mine + 6} of this map taken out" in msg and len(st._wall_modules(st.scene)) == 10
+        st.undo()
+        assert len(st._wall_modules(st.scene)) == mine + 6
+        none = next(n for n in st.scene_names() if n not in maps)
+        assert st.walls_of(none)[0] == 0
+        with pytest.raises(ValueError):
+            st.import_walls(none)
 
 
 @needs_data

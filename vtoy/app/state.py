@@ -49,13 +49,14 @@ from .state_plus6 import PlusOps6
 from .state_plus7 import ModelOps7, PlusOps7, SceneOps7, TextureOps7
 from .state_bots import BotOps
 from .state_cont import ContOps
+from .state_wxmany import WeatherManyOps
 from .state_gun import GunOps
 from .state_check import CheckOps
 from .state_stockdlls import StockDllOps
 
 
 
-class EditorState(CheckOps, BotOps, ContOps, GunOps, StockDllOps, PlusOps7, TextureOps7, SceneOps7, ModelOps7, PlusOps6, PlusOps, PlusOps2, PlusOps3, PlusOps4, PlusOps5, EditOps, ToolOps, BuildOps, MoreOps, MoreOps2, ModelDetailOps, ShapeOps, BspOps, NewMapOps, SpreadOps, MaterialFixOps, BlankMapOps):
+class EditorState(CheckOps, BotOps, ContOps, WeatherManyOps, GunOps, StockDllOps, PlusOps7, TextureOps7, SceneOps7, ModelOps7, PlusOps6, PlusOps, PlusOps2, PlusOps3, PlusOps4, PlusOps5, EditOps, ToolOps, BuildOps, MoreOps, MoreOps2, ModelDetailOps, ShapeOps, BspOps, NewMapOps, SpreadOps, MaterialFixOps, BlankMapOps):
     def __init__(self, root: str, log: Optional[Callable[[str], None]] = None):
         self.fs = GameFS(root)
         self.log = log or (lambda m: None)

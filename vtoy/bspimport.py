@@ -385,6 +385,74 @@ def ladder_stair(lo, hi, side: int, axis: int, bottom: float, top: float, rise: 
     return boxes, faces
 
 
+LADDER_DEPTHS = (25.0, 22.0, 19.0, 16.0, 13.0, 11.0, 9.0, 7.0)
+
+
+def ladder_climb(world, lo, hi, side: int, axis: int, bottom: float, top: float, depth: float) -> bool:
+    """True when a player who walks at the ladder climbs a stair with steps of ``depth`` and gets to a floor of the map
+    up there (over the ladder, or to a side of the hole it comes out of)."""
+    import copy
+    from .walk import Walker
+    _b, steps = ladder_stair(lo, hi, side, axis, bottom, top, depth=depth)
+    w = Walker(world.with_floors(steps))
+    n = len(steps)
+    other = 2 - axis
+    p = np.zeros(3)
+    p[other] = float(lo[other] + hi[other]) / 2
+    p[axis] = float(hi[axis] if side > 0 else lo[axis]) + side * (n * depth + 12.0)
+    p[1] = bottom + 5.0
+    if world.blocked(p[0], p[2], bottom, w.radius, w.height, w.step):      # no room for its foot: a wall is there
+        return False
+    w.place(p)
+    if abs(w.pos[1] - bottom) > 50.0:
+        return False
+    go = np.zeros(3)
+    go[axis] = -side
+    for _ in range(int(60 * (n * depth / 200.0 + 1.5))):
+        w.update(1 / 60, go[0], go[2])
+        if any(w.pos[1] + 60.0 < y < w.pos[1] + 165.0 for y in world.levels_at(w.pos[0], w.pos[2])):
+            return False                                     # a floor or roof over the head: no hole there
+        if w.pos[1] >= top - 5.0 and w.on_ground:
+            break
+    if w.pos[1] < top - 45.0:
+        return False
+    for dx, dz in ((go[0], go[2]), (go[2], go[0]), (-go[2], -go[0]), (-go[0], -go[2])):
+        v = copy.copy(w)
+        v.pos = w.pos.copy()
+        for _ in range(50):
+            v.update(1 / 60, dx, dz)
+            y = world.floor_at(v.pos[0], v.pos[2], v.pos[1] + 5.0)
+            if v.on_ground and y is not None and y >= top - 60.0 and abs(y - v.pos[1]) < 6.0:
+                return True
+    return False
+
+
+def ladder_tops(world, lo, hi, side: int, axis: int, bottom: float) -> list:
+    """Heights of the floors round a ladder it may lead to, the highest first: what is behind it, and to the sides and
+    in front of the hole it comes out of (a ladder often goes on over the floor it serves)."""
+    other = 2 - axis
+    mid, half = float(lo[other] + hi[other]) / 2, float(hi[other] - lo[other]) / 2
+    face = float(hi[axis] if side > 0 else lo[axis])
+    out = []
+    for d in (-40.0, 15.0, 60.0, 110.0, 160.0):
+        for e in (0.0, half + 45.0, half + 85.0, -half - 45.0, -half - 85.0):
+            p = np.zeros(3)
+            p[axis], p[other] = face + side * d, mid + e
+            for y in world.levels_at(p[0], p[2]):
+                if bottom + 100.0 < y < float(hi[1]) + 125.0 and all(abs(y - o) > 10.0 for o in out):
+                    out.append(float(y))
+    return sorted(out, reverse=True)
+
+
+def ladder_depth(world, lo, hi, side: int, axis: int, bottom: float, top: float):
+    """The gentlest step depth with which the stair of a ladder fits in the room in front of it (its foot not in or
+    behind a wall, the head not in the ceiling round the hole); None when none does."""
+    for d in LADDER_DEPTHS:
+        if ladder_climb(world, lo, hi, side, axis, bottom, top, d):
+            return d
+    return None
+
+
 def plan(bsp: BspMap, at=(0.0, 0.0, 0.0), yaw: float = 90.0, scale: float = INCH) -> Plan:
     fs = drawn_faces(bsp)
     if not fs:

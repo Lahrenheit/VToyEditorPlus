@@ -1370,14 +1370,32 @@ def content(st, W, version):
           "<b>Weather presets</b>: Day, Sunset, Night, Storm and Fog. They change the sky, the fog and the lights.",
           "<b>Presets de clima</b>: Dia, Entardecer, Noite, Tempestade e Neblina. Mudam o céu, a neblina e as luzes."),
         t("<b>Lluvia y tormenta</b> (" + M("Jugabilidad > Clima: lluvia / tormenta") + "): lluvia como la de Marbella, con "
-          "truenos o calma, y salpicaduras en el piso. Usa una copia de la DLL del modo para ese mapa.",
+          "truenos o calma, y salpicaduras en el piso. Usa una copia de la DLL del modo para ese mapa. Tres botones ponen todo de una vez, para el clima tildado: <b>Suave</b>, <b>Normal</b> (la tormenta con rayos) y <b>Extremo</b> (con rayos seguidos y tornados). Lo demás está plegado abajo, en \"Opciones de...\". <b>Ponerlo en varios mapas...</b> pone ese mismo clima en todos los mapas que tildes, sin abrirlos: en una copia de cada uno (el original queda como está) o en los mismos mapas.",
           "<b>Rain and storm</b> (" + M("Gameplay > Weather: rain / storm") + "): rain like Marbella's, with thunder or "
-          "calm, and splashes on the floor. It uses a copy of the mode DLL for that map.",
+          "calm, and splashes on the floor. It uses a copy of the mode DLL for that map. Three buttons set it all at once, for the weather ticked: <b>Soft</b>, <b>Normal</b> (a storm with lightning) and <b>Extreme</b> (frequent lightning and tornados). The rest is folded below, in \"Options of...\". <b>Put it on several maps...</b> puts that same weather on all the maps you tick, without opening them: on a copy of each one (the first one stays as it is) or on the maps themselves.",
           "<b>Chuva e tempestade</b> (" + M("Jogabilidade > Clima: chuva / tempestade") + "): chuva como a de Marbella, "
-          "com trovões ou calma, e respingos no chão. Usa uma cópia da DLL do modo para esse mapa."),
+          "com trovões ou calma, e respingos no chão. Usa uma cópia da DLL do modo para esse mapa. Três botões ajustam tudo de uma vez, para o clima marcado: <b>Suave</b>, <b>Normal</b> (a tempestade com raios) e <b>Extremo</b> (com raios frequentes e tornados). O resto fica recolhido abaixo, em \"Opções de...\". <b>Colocar em vários mapas...</b> coloca esse mesmo clima em todos os mapas que você marcar, sem abri-los: em uma cópia de cada um (o original fica como está) ou nos próprios mapas."),
+        t("<b>Rayos que caen en el mapa</b> (en Tormenta): un segundo de chispas en el lugar, el rayo, el trueno y una marca "
+          "quemada. Se elige cada cuánto caen, si queman y hasta cuántos metros; \"Probar un rayo\" lo muestra en la vista 3D. Todos los jugadores ven el mismo rayo y bajo "
+          "techo no pasa nada.",
+          "<b>Lightning that falls on the map</b> (in Storm): a second of sparks on the spot, the bolt, its thunder and a burnt "
+          "mark. You choose how often, whether it burns and how near. All the players see the same bolt, and under a roof "
+          "nothing happens.",
+          "<b>Raios que caem no mapa</b> (em Tempestade): um segundo de faíscas no lugar, o raio, o trovão e uma marca "
+          "queimada. Você escolhe de quanto em quanto tempo caem, se queimam e até quantos metros. Todos os jogadores veem o "
+          "mesmo raio e debaixo de um teto não acontece nada."),
+        t("<b>Tornado</b> (con cualquier clima o sin ninguno): nace en la zona donde se juega, la recorre y se va. Arrastra al que está cerca, lo levanta, lo "
+          "hace girar y lo tira en otro lado. Se elige la fuerza, del F1 al F5 (varias tildadas: una al azar cada vez), la probabilidad de que sea el gigante, el triple del F5, la textura, cada cuánto aparece, cuánto "
+          "dura, cuántos salen al mismo tiempo (de uno a tres, por porcentaje), cuántas veces dos que salen juntos se chocan y se hace uno más fuerte, y si la caída saca vida. Puede sonar una sirena unos segundos antes. A los bots también los levanta y los tira. \"Probar un tornado\" lo muestra en la vista 3D.",
+          "<b>Tornado</b> (with any weather or none): it is born where one plays, goes about and leaves. It draws whoever is near, lifts him, takes him round and "
+          "throws him somewhere else. You choose its strength, F1 to F5 (several ticked: one by chance each time), the chance of being the giant one, three times the F5, its picture, how often it comes, how long it "
+          "lasts, how many come at the same time (one to three, by percentage), how often two that are together meet and become a stronger one, and whether the fall takes life off. A siren can sound some seconds before. The bots too are lifted and thrown. \"Try a tornado\" shows it in the 3D view.",
+          "<b>Tornado</b> (com qualquer clima ou nenhum): nasce onde se joga, percorre a área e vai embora. Arrasta quem está perto, levanta, gira e joga em "
+          "outro lugar. Você escolhe a força, de F1 a F5 (várias marcadas: uma ao acaso cada vez), a probabilidade de ser o gigante, o triplo do F5, a textura, de quanto em quanto tempo aparece, quanto dura, quantos saem ao mesmo tempo (de um a três, por porcentagem), quantas vezes dois que saem juntos se chocam e viram um mais forte, e se "
+          "a queda tira vida. Uma sirene pode tocar alguns segundos antes. Os bots também são levantados e jogados. \"Testar um tornado\" mostra na vista 3D."),
         t("<b>En qué DLL de modo va la lluvia</b>: cada modo la hace a su manera (Destruir el objetivo: la lluvia del "
           "editor; Deathmatch, equipos y banderas: la de Marbella, puesta para este mapa por su " + C("map_name") + " exacto). "
-          "El selector <b>poner el código de lluvia en la DLL de modo de</b> deja elegir el modo; si no es el del mapa, el "
+          "En \"En qué DLL de modo va\", el selector <b>poner el código de lluvia en la DLL de modo de</b> deja elegir el modo; si no es el del mapa, el "
           "mapa pasa a jugarse en ese modo: revisá sus puntos de inicio, banderas o zonas de bomba.",
           "<b>Which mode DLL gets the rain</b>: each mode makes it its own way (Destroy the target: the editor's own rain; "
           "Deathmatch, teams and flags: Marbella's, set to this map by its exact " + C("map_name") + "). The selector "
@@ -1624,6 +1642,10 @@ def content(st, W, version):
         t("Trae un " + C(".obj") + " con sus texturas, y exporta a OBJ para Blender.",
           "Brings in an " + C(".obj") + " with its textures, and exports to OBJ for Blender.",
           "Traz um " + C(".obj") + " com suas texturas, e exporta para OBJ para o Blender.")],
+       [t("<b>Importar ParedT.nfo de otro mapa</b>", "<b>Import ParedT.nfo from another map</b>", "<b>Importar ParedT.nfo de outro mapa</b>"),
+        t("En el menú Objetos: las paredes invisibles de otro mapa, o de un archivo .scn, al mapa abierto, en el mismo lugar.",
+          "In the Objects menu: the invisible walls of another map, or of a .scn file, into the open one, in the same place.",
+          "No menu Objetos: as paredes invisíveis de outro mapa, ou de um arquivo .scn, para o mapa aberto, no mesmo lugar.")],
        [t("<b>Piezas de otros mapas</b> / <b>Piezas</b>", "<b>Pieces of other maps</b> / <b>Pieces</b>",
           "<b>Peças de outros mapas</b> / <b>Peças</b>"),
         t("Copiar mallas de otro mapa, y guardar grupos para usarlos en cualquier mapa.",

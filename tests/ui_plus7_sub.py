@@ -108,12 +108,60 @@ def test_shortcuts_quality_alias_textures(capsys, monkeypatch, tmp_path):
         ed.colpt_drag(np.array([60.0, 500.0, -60.0]), np.array([0.0, -1.0, 0.0]), 0.0)
         assert abs(st.collision_box_corners(bi)[7][0] - 60.0) < 0.1
         ed.tools_release(); ed.col_face = None
-        ed._open_section = "Weather: rain, storm, snow (this map)"; ed.sec_climate()
-        for kind in ("rain", "storm", "snow", ""):
+        ed._open_section = "Weather: rain, storm, snow, sandstorm (this map)"; ed.sec_climate()
+        for kind in ("rain", "storm", "snow", "sand", ""):
             ed._wx_kind, ed._wx_view = kind, True
-            ed._open_section = "Weather: rain, storm, snow (this map)"; ed.sec_climate()
+            ed._open_section = "Weather: rain, storm, snow, sandstorm (this map)"; ed.sec_climate()
             assert ed._wx_kind == kind and ed.weather_in_view() == {"storm": "rain"}.get(kind, kind)
+        ed._wx_kind, ed._wx_rpic, ed._wx_rsnd, ed._wx_tsnd, ed._wx_thunder, ed._wx_amount = "storm", "heavy", "flood", "dry", 40, 30
+        ed._wx_view = True; ed._open_section = "Weather: rain, storm, snow, sandstorm (this map)"; ed.sec_climate()
+        assert ed.weather_in_view() == "drops"
+        ed._wx_game_rain()                                       # the game's storm again, whole
+        assert ed.weather_in_view() == "rain" and (ed._wx_rsnd, ed._wx_tsnd, ed._wx_thunder, ed._wx_rainvol, ed._wx_amount) == ("game", "game", 100, 100, 100)
+        for on in (False, True):                                 # the tornado: with any weather, or with none
+            ed._wx_tw = on; ed._wx_kind = "" if on else "snow"
+            ed._wx_twist["force"], ed._wx_twist["looks"] = [1, 5] if on else [3], ["water", "snow"]
+            ed._wx_twist["more"] = [30, 70] if on else [0, 0]
+            ed._open_section = "Weather: rain, storm, snow, sandstorm (this map)"; ed.sec_climate()
+        for kind in ("rain", "storm", "snow", "sand"):            # soft, normal, extreme: the whole weather that is ticked
+            amounts = []
+            for how in range(3):
+                ed._wx_kind, ed._wx_tw, ed._wx_bolt = kind, False, False
+                ed._wx_preset(how)
+                assert ed._wx_tw is (how == 2) and ed._wx_bolt is (kind == "storm" and how > 0)
+                amounts.append(ed._wx_amount)
+            assert amounts == sorted(amounts) and ed._wx_twist["force"] == [1, 2, 3, 4, 5] and ed._wx_twist["merge"] == 75
+            assert ed._wx_twist["looks"] == ([kind] if kind in ("snow", "sand") else ["earth", "gray", "water"]) and ed._wx_twist["siren"] == 0
+        ed._wx_kind, ed._wx_tw, ed._wx_twist["siren"] = "", True, 8      # the tornado alone: how strong it is, and its siren as it was
+        ed._wx_preset(0)
+        assert ed._wx_tw and ed._wx_twist["force"] == [1, 2] and ed._wx_twist["siren"] == 8
+        ed._open_section = "Weather: rain, storm, snow, sandstorm (this map)"; ed.sec_climate()
+        ed.state.camera.pos = np.array([0.0, 800.0, 0.0])
+        try:
+            ed.tornado_try()
+            ed.tornado_try(True)
+        except ValueError as e:                                   # (no floor under that view)
+            print("tornado:", e)
+        ed._wx_twist["force"], ed._wx_twist["giant"] = [1], 0
+        try:
+            ed.tornado_try(False, True)
+            some = ed._twist[0]
+            for back in (4.0, 9.0, 12.0):                            # they meet, and one of them is left, stronger
+                ed._twist[1] = __import__("time").time() - back
+                ed._twist_draw(np.array([0.0, 800.0, 0.0]), np.array([1.0, 0, 0]), np.array([0, 1.0, 0]))
+            assert sorted(o.force for o in some) == [1, 2] and ed._twist[3] == 0
+        except ValueError as e:
+            print("two that meet:", e)
+        ed._twist = None; ed._wx_tw = False
         ed._wx_view = False
+        ed.show_walls = True                                      # Objects > Import ParedT.nfo (walls) from another map
+        ed.win_walls()
+        ed._iw.update(src=next(iter(st.maps_with_walls())), now=None)
+        ed.win_walls()
+        ed._iw.update(src=str(tmp_path / "nothing.scn"), now=None)
+        ed.win_walls()
+        assert ed._iw["now"] is None or ed._iw["now"][2]
+        ed.show_walls = False
         ed.show_selftest = True
         ed.win_selftest()
         ed.show_expmany = True                                   # File > Export maps as .zip (without opening them)
@@ -423,6 +471,28 @@ def test_the_modes_panels(capsys, monkeypatch, tmp_path):
         del seen[:]
         draw(ed.win_tocont)
         assert any("mp_cont_a.scn" in t for t in seen)
+        # the weather of the panel on several maps at once
+        monkeypatch.setattr(st, "scene_mode_codes", lambda: {"mp_dmt_a.scn": "DMT", "mp_dm_b.scn": "DM", "x.scn": ""})
+        wx = []
+        monkeypatch.setattr(st, "weather_many", lambda *a, **k: wx.append((a, k)) or [
+            {"scene": "mp_dmt_a.scn", "new": "mp_dmt_a_clima.scn", "dll": "d.dll", "zip": "", "notes": ["n"], "error": ""}, {"scene": "q", "new": "", "dll": "", "zip": "", "notes": [], "error": "bad"}])
+        ed.show_wxmany = True
+        ed._wx_kind, ed._wx_tw, ed._wx_twist = "", False, None
+        draw(ed.win_wxmany, "##wmall")
+        draw(ed.win_wxmany, "##wmgo")
+        assert not wx                                                                        # no weather ticked: nothing to put on a copy
+        ed._wx_kind, ed._wx_bolts, ed._wx_splash = "storm", None, False
+        ed._wx_preset(2)
+        ed._wm["pack"] = False
+        ed._wm["pick"] = {"mp_dmt_a.scn": True}
+        draw(ed.win_wxmany, "##wmgo")
+        ed._wm["job"]["t"].join(10)
+        (names, args, kw), o = wx[0]
+        assert names == ["mp_dmt_a.scn"] and args[:2] == (True, True) and kw["tornado"]["giant"] == 10 and kw["bolts"]["near"] == 50 and o["sky"] == "storm" and o["copies"]
+        assert kw["tornado"] is not ed._wx_twist and o["suffix"] == "_clima"
+        del seen[:]
+        draw(ed.win_wxmany)
+        assert any("mp_dmt_a_clima.scn" in t for t in seen) and any("bad" in t for t in seen)
         # the ways for the bots: the ones without a file, one map, the ones that are a copy
         monkeypatch.setattr(st, "bot_groups", lambda: {"DM_A": ["mp_dm_a.scn"], "B_C": ["mp_b_c.scn"], "CONT_A": ["mp_cont_a.scn"]})
         monkeypatch.setattr(st, "bot_status", lambda g=None: {"DM_A": "", "B_C": "none", "CONT_A": "other"})

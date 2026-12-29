@@ -130,6 +130,12 @@ def _whole(s: str):
     v = _cur_table.get(s)
     if v is not None:
         return v
+    for rx, key, val in _cur_templates:       # a whole message that is a key of its own: not taken for a shorter one and its ending
+        if 2 * len(re.sub(r"\{\d+\}", "", key)) < len(s):
+            break                             # (the longest first)
+        m = rx.match(s)
+        if m:
+            return _fill(val, m.groups())
     for rx, val in _cur_tails:                # "<message> - save the map": the message, then its ending
         m = rx.match(s)
         if m:

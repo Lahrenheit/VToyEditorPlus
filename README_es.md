@@ -1,8 +1,4 @@
-# <img src="https://raw.githubusercontent.com/Lahrenheit/VToyEditorPlus/refs/heads/master/vtoy.png" width="50" height="50"/> VToyEditor Plus+
-
-![Stars](https://img.shields.io/github/stars/Lahrenheit/vtoyeditorplus?style=flat&label=Stars&color=ff69b4) ![Forks](https://img.shields.io/github/forks/Lahrenheit/vtoyeditorplus?style=flat&label=Forks&color=orange) ![Watchers](https://img.shields.io/github/watchers/Lahrenheit/vtoyeditorplus?style=flat&label=Watchers&color=blue)
-![Tamaño del repo](https://img.shields.io/github/repo-size/Lahrenheit/vtoyeditorplus?style=flat) ![Última versión](https://img.shields.io/github/v/release/Lahrenheit/vtoyeditorplus?style=flat&color=success)
-![Descargas totales](https://img.shields.io/github/downloads/Lahrenheit/vtoyeditorplus/total?style=flat&color=blue) [![Donate](https://tinyurl.com/2fjj49ru)](http://tinyurl.com/lahrenheit)
+# VToyEditor Plus+ (español)
 
 [English](README_en.md) · **Español** · [Português](README_pt.md)
 
@@ -57,7 +53,7 @@ Trae los 5 modos del juego y uno nuevo:
 Por mapa se puede elegir:
 - las armas;
 - el tiempo de reaparición de los botiquines;
-- el clima: lluvia (con su cantidad) o tormenta, y **nieve** (sin el sonido de la lluvia).
+- el clima: lluvia (con su cantidad) o tormenta, **nieve** y **tormenta de arena**, cada una con sus imágenes y sonidos, y vista previa en la vista 3D.
 
 ### Herramientas para construir
 - Formas y sólidos con colisión, recorridos, pincel de objetos y medir.

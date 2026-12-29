@@ -722,6 +722,8 @@ class ModelPanels7:
                     imgui.end_menu()
             imgui.text_disabled(tr("Where they are in that map (the parked cars of mp_b_garaje into a map made from it)."))
             imgui.end_menu()
+        if imgui.menu_item("Import ParedT.nfo (walls) from another map...", "", getattr(self, "show_walls", False), on)[0]:
+            self.show_walls = not getattr(self, "show_walls", False)
         if imgui.begin_menu("Fine collision for models", on):
             st = self.state
             imgui.text_disabled(tr("Boxes that keep to each model's shape, not one box round it: shots go by beside a tree, players walk round it."))
@@ -1635,6 +1637,64 @@ class PlusPanels7(TexturePanels7, ScenePanels7, ModelPanels7, CapturePanels7, Pi
         if ch:
             self.turn_step = [15.0, 45.0, 90.0][i]
 
+    def win_walls(self) -> None:
+        """Objects > Import ParedT.nfo (walls) from another map: from a map of the game folder or from a .scn file."""
+        if not getattr(self, "show_walls", False):
+            return
+        import time
+        st = self.state
+        imgui.set_next_window_size(_V2(560, 470), imgui.Cond_.first_use_ever.value)
+        opened, self.show_walls = imgui.begin("Import ParedT.nfo from another map", self.show_walls)
+        if opened and st.scene is None:
+            imgui.text_disabled(tr("open a map first"))
+        elif opened:
+            if not hasattr(self, "_iw"):
+                self._iw = {"src": "", "q": "", "instead": False, "maps": {}, "at": 0.0, "now": None}
+            t = self._iw
+            if time.time() - t["at"] > 3.0:                  # (a map saved meanwhile)
+                t["maps"], t["at"], t["now"] = st.maps_with_walls(), time.time(), None
+            imgui.text_wrapped(tr("ParedT.nfo is the game's invisible wall. The ones of the map you choose come into the open map ({0}) where they stand there, with "
+                                  "their size and turn. For maps with the same shape, such as the DM and the DMT of one place.").replace("{0}", str(st.scene_name)))
+            _, t["q"] = ui.input_text("search##iwq", t["q"])
+            imgui.begin_child("##iwlist", _V2(0, 190 * self.ui_scale()))
+            shown = [n for n in sorted(t["maps"], key=str.lower) if t["q"].lower() in n.lower() and n.lower() != str(st.scene_name).lower()]
+            for n in shown:
+                if imgui.selectable(f"{n}   ({t['maps'][n]})##iw{n}", t["src"] == n)[0]:
+                    t["src"], t["now"] = n, None
+            if not shown:
+                imgui.text_disabled(tr("no other map has any (one just made has to be saved first)"))
+            imgui.end_child()
+            if imgui.button(tr("From a .scn file...") + "##iwfile"):
+                from .editor import pick_file
+                p = pick_file("Scene to take the walls from", [("Scene", "*.scn")])
+                if p:
+                    t["src"], t["now"] = os.path.abspath(p), None
+            key = (t["src"], id(st.scene), len(st.scene.modules))
+            if t["src"] and (t["now"] is None or t["now"][0] != key):
+                try:
+                    t["now"] = (key, st.walls_of(t["src"]), "")
+                except Exception as e:
+                    t["now"] = (key, (0, 0, 0), str(e) or repr(e))
+            if not t["src"]:
+                imgui.text_disabled(tr("Choose a map of the list, or a file."))
+            else:
+                (n, there, mine), err = t["now"][1:]
+                imgui.text_wrapped(f"{os.path.basename(t['src'])}: " + (err or (
+                    tr("{0} ParedT.nfo, {1} of them are in the open map already").replace("{0}", str(n)).replace("{1}", str(there)) if n
+                    else tr("it has no ParedT.nfo saved in it"))))
+                if mine:
+                    _, t["instead"] = ui.checkbox(tr("in place of the {0} this map has now").replace("{0}", str(mine)) + "##iwin", t["instead"])
+                more = n if t["instead"] and mine else n - there
+                if n and more and imgui.button(tr("Import {0} walls").replace("{0}", str(more)) + "##iwgo"):
+                    self._try(st.import_walls, t["src"], bool(t["instead"] and mine))
+                    self.opts["paredt"], st.hide_models = True, set()      # (to see them)
+                    self.rebake()
+                    t["now"], t["instead"] = None, False
+                if n and not more:
+                    imgui.text_disabled(tr("The open map has them all."))
+            imgui.text_disabled(tr("Nothing is written until you save the scene. Ctrl+Z undoes it."))
+        imgui.end()
+
     def win_expmany(self) -> None:
         """File > Export maps as .zip (without opening them): tick the maps, one zip each in the folder."""
         if not getattr(self, "show_expmany", False):
@@ -1733,6 +1793,8 @@ class PlusPanels7(TexturePanels7, ScenePanels7, ModelPanels7, CapturePanels7, Pi
         self.win_selftest()
         self.win_expmany()
         self.win_tocont()
+        self.win_wxmany()
+        self.win_walls()
         self.win_bots()
         self.win_check()
         self.win_play_stop()

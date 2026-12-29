@@ -68,7 +68,7 @@ def test_rain_and_thunder_made_here():
         m = np.abs(y).max(1)
         assert 0.2 < m.max() < 0.45 and m[-20:].max() < 0.01 and m[:2 * W.RATE].std() > 2 * m[-2 * W.RATE:].std(), kind      # it dies away
         s, f = np.abs(np.fft.rfft(y.mean(1))) ** 2, np.fft.rfftfreq(len(y), 1 / W.RATE)
-        assert (s[f > 1000].sum() > 0.01 * s.sum()) == kind.startswith("near"), kind                      # only the near ones crack
+        assert (s[f > 1000].sum() > 0.01 * s.sum()) == kind.startswith(("near", "dry")), kind                      # only the near ones crack
 
 
 def _map(tmp_path):
@@ -112,7 +112,7 @@ def test_rain_and_storm_with_the_editors_sounds(tmp_path):
 def test_the_picture_of_the_snow(tmp_path):
     from PIL import Image
     st = _map(tmp_path)
-    for kind, (name, _a, size) in st.SNOW_PICTURES.items():
+    for kind, (name, _a, size, _l) in st.SNOW_PICTURES.items():
         msg = st.make_weather_dll(True, False, False, snow=True, snow_picture=kind)
         d = open(st.mode_dll_source(), "rb").read()
         assert D.weather_snow(d)["texture"] == name and D.weather_snow(d)["size"] == size and name in msg

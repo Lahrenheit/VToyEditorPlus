@@ -20,6 +20,8 @@
         .set W_GTEX,  0xe08          # IAT slot of vtEngine::GetTexture (new import) - section; 0: none
         .set W_SSPD,  0xe10          # 3 floats: the flakes' speed
         .set W_SNAME, 0xe20          # the flake's texture name (NUL ended, 32 bytes)
+        .set W_AREA,  0xed8          # width, depth and middle (x, y, z) of the shower, 5 floats (0: the game's, 300 x 300 m
+                                     # round the middle of the world); vtShower's heights of floor and roofs are of that area
 wbase:
 wstub:                                             # instead of "call [AddShower]": its arguments are on the stack
         call    1f
@@ -27,7 +29,20 @@ wstub:                                             # instead of "call [AddShower
         sub     eax, offset 1b - wbase
         pop     ecx                                # the caller's return address, kept aside
         mov     [eax+V_RET], ecx
-        mov     ecx, [eax+P_SHOW]
+        mov     edx, [eax+W_AREA]                  # this map is somewhere else, or bigger: its rain over it
+        test    edx, edx
+        jz      4f
+        mov     [esp+8], edx
+        mov     edx, [eax+W_AREA+4]
+        mov     [esp+12], edx
+        mov     ecx, [esp+4]
+        mov     edx, [eax+W_AREA+8]
+        mov     [ecx], edx
+        mov     edx, [eax+W_AREA+12]
+        mov     [ecx+4], edx
+        mov     edx, [eax+W_AREA+16]
+        mov     [ecx+8], edx
+4:      mov     ecx, [eax+P_SHOW]
         call    dword ptr [eax+ecx]                # AddShower(scene, &pos, w, d, &speed) -> eax = the shower
         pushad
         call    2f

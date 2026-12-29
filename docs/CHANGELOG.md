@@ -1,6 +1,6 @@
 # VToyEditor Plus+ — Historial técnico y de cambios (español)
 
-Este archivo es el README técnico anterior: todas las secciones numeradas (§1 … §241) con el detalle de cada función, cada arreglo y cada mapa entregado. Las secciones nuevas se agregan al final. El resumen de uso está en el [README](../README.md) (inglés, español y portugués) y el manual completo en [Manual_VToyEditorPlus_es.pdf](Manual_VToyEditorPlus_es.pdf).
+Este archivo es el README técnico anterior: todas las secciones numeradas (§1 … §259) con el detalle de cada función, cada arreglo y cada mapa entregado. Las secciones nuevas se agregan al final. El resumen de uso está en el [README](../README.md) (inglés, español y portugués) y el manual completo en [Manual_VToyEditorPlus_es.pdf](Manual_VToyEditorPlus_es.pdf).
 
 
 Visor y editor de escenas del motor **Virtual Toys** (serie *Torrente*) para **Torrente Online**, portado de C# a Python.
@@ -3165,5 +3165,207 @@ Un mapa con todo como viene usa `mp_FreezeTag.dll` (versión 6 del modo); con al
 
 * **Rayitas en vez de copos** (visto en video con la 1.6 de `mp_b_marb_navidad`): la DLL pedía la textura nueva y no estaba en `demo.vpk`, así que el juego usaba la gota de lluvia. El panel de Clima ahora dice qué archivos del clima (textura, sonidos) todavía no están en `demo.vpk`, con el botón para reempaquetar. También lo dice "Revisar antes de jugar", mapa por mapa.
 * **Menú del juego (`Main.dll`, entrega aparte):** con los bots apagados entraban igual. `BOTS.DLL` toma la cantidad que escribe el menú sin mirar el botón. Ahora, con el botón apagado, el menú no le pasa la cantidad y no entra ninguno; el número elegido se conserva. `BOTS.DLL` no se modifica.
+
+## 242. Tormenta de arena, lluvia con imagen propia y vista previa del clima (v1.0.89)
+
+* **Tormenta de arena** (cuarta casilla del panel de Clima): tierra o arena que cruza el mapa **de costado**, no desde el cielo. Usa el código de la nieve (`tools/snow/flakes.c`): puñados de granos acostados en el sentido del viento y, entre ellos, nubes de polvo 9 veces más grandes que giran despacio. No se ve bajo techo. Se eligen velocidad, costado del que viene, cantidad, densidad de las nubes, tamaño y pausas. Sin truenos ni relámpagos.
+  * Seis imágenes: tierra marrón, arena del desierto, tierra colorada, polvo claro, polvo con pajas y hojas secas, ceniza. También una propia.
+  * Ocho sonidos: viento con arena, ráfagas, granos que golpean, tormenta fuerte, aullido entre casas, dunas, cañón y pueblo vacío.
+  * Ajustes rápidos: Polvo en el aire, Viento con tierra, Pueblo vacío, Tormenta de arena, Tormenta de arena fuerte.
+  * **Bruma**: un botón pone la niebla del mapa con el color de la arena, a la distancia elegida.
+* **Lluvia y tormenta con imagen propia**: además de la gota del juego, seis imágenes (real, líneas finas, gruesas, gotas redondas, cortina de agua, granizo) o una propia. Con ellas se eligen ancho, largo, velocidad, viento, costado y pausas. Las gotas se dibujan inclinadas según cómo caen y se ven en toda la pantalla. Los truenos, los relámpagos y el sonido siguen igual. Con "la gota del juego" no cambia nada respecto de antes.
+* **Más sonidos de lluvia**: diluvio, contra una ventana, canaleta, oída desde adentro y granizo (12 en total). **Más truenos**: tres secos y tres de retumbo largo, solos o mezclados.
+* **Vista previa**: "verlo en la vista 3D" muestra lluvia, tormenta, nieve y arena con la imagen, el tamaño, la velocidad y el viento elegidos, mientras el panel está abierto. Con Ver → "Vista previa del clima" se ve siempre, con el clima que ya tiene la DLL del mapa.
+* Nieve: también se elige de qué costado viene el viento.
+* Elegir una imagen en el panel ya no la escribe en `texs/`: solo queda la que se aplica.
+* **Mapas de CS: escaleras de mano.** La escalera invisible que las reemplaza medía siempre 25 cm por escalón y podía atravesar una pared y tapar un pasillo. Ahora se ajusta al lugar que hay, termina en el piso que rodea la trampilla (y sigue a la azotea si la escalera sigue), y se puede pasar caminando por al lado.
+* Mapa: `mp_dmt_westwood-1.0.zip` (de_westwood de CS 1.6, DMT, 16 contra 16).
+
+## 243. La lluvia y la tormenta del juego, con un botón (v1.0.90)
+
+* Panel de Clima: en Lluvia, el botón **La lluvia del juego**; en Tormenta, **La tormenta del juego**. Ponen todo como en la Marbella original: la gota del juego, todas las gotas, las salpicaduras, y la lluvia y los truenos del juego al 100 %. Con cualquiera de los otros botones se cambiaba la imagen y no había uno para volver.
+* La gota del juego se ve en el panel y en la vista 3D con su textura (`gota_lluvia.tex`), su tamaño y su velocidad; antes eran rayitas.
+
+## 244. Rayos que caen en el mapa, y la lluvia bien puesta en los mapas lejos del centro (v1.0.91)
+
+* **Rayos que caen** (panel de Clima, en Tormenta; viene sin tildar): cada tanto cae un rayo en el piso, a cielo abierto. Un segundo de chispas en el lugar, con su ruido, después el rayo con ramas, un destello, el trueno (llega más tarde cuanto más lejos se está) y una marca quemada que humea unos segundos y se va borrando.
+  * Se eligen cada cuántos segundos (mínimo y máximo), qué parte cae cerca de alguien que está afuera, si quema o solo se ve, hasta cuántos metros mata y hasta cuántos saca algo de vida.
+  * El alcanzado muere como con el lanzallamas (el cuerpo quemado del juego). Nadie gana un punto y a él no se le resta. Bajo techo no le pasa nada a nadie: el rayo pega en el techo.
+  * **Todos ven el mismo rayo**: el servidor elige el lugar y lo manda a todos con un mensaje del juego que nada usaba (`Servidor::SendBallMsg`). Con esos mismos números cada PC dibuja el mismo rayo.
+  * Solo cambia la DLL del modo de ese mapa (y su copia de servidor). Una imagen y dos sonidos nuevos (`vtoy_rayo.tex`, `vtoy_rayo_aviso.ogg`, `vtoy_rayo_cae.ogg`) van en el zip del mapa; si no están en `demo.vpk` no se dibuja nada y el juego sigue. "Revisar antes de jugar" lo avisa.
+  * Sirve en DM, DMT, bandera, DO y Carrera Armada. En Congelados todavía no. Se conserva cuando la DLL se rehace por las armas o las zonas de bomba.
+  * Código: `tools/bolt/bolt.c` → `vtoy/assets/bolt.bin`, `vtoy/lightning.py`; `tests/test_lightning.py` lo hace correr en un juego simulado de dos PC.
+* **Lluvia adentro de las casas en mapas lejos del centro del mundo**: el juego solo sabe dónde están los techos en 300 × 300 m alrededor del punto 0, 0. En un mapa que está afuera de ese cuadrado (Chalets está entre 110 y 350 m) la lluvia atravesaba los techos. Ahora la lluvia y la nieve se ponen encima del mapa, del tamaño que haga falta. En los mapas que ya entraban no cambia nada; en los otros hay que aplicar el clima de nuevo.
+* **Copia de servidor con clima y Congelados a la vez**: quedaba pidiendo una función que el servidor dedicado no tiene (`GetWorkPack`), y no podía cargarla. Lo mismo hubiera pasado con clima y rayos. Corregido: hay que exportar de nuevo el mapa.
+* "Aspecto de tormenta" ya no marca el mapa (`.opt`) como cambiado: solo toca la escena.
+* Mapa: `mp_dmt_chalets_lluvia-1.0.zip`, una escena nueva que usa el `.opt` y el `.hm` de `mp_dmt_chalets` sin tocarlos.
+
+## 245. Rayos en Congelados, "Probar un rayo", y la lluvia sin mirar la cámara inicial (v1.0.92)
+
+* **Rayos en Congelados**: el alcanzado no muere, queda en el bloque de hielo; un compañero lo rescata como siempre. Nadie gana un punto por congelarlo. La DLL conserva los rayos al cambiar las reglas, las armas o el clima, y también con el botón que actualiza las copias de Congelados. El código de los rayos va encima del de Congelados y se saca aparte.
+* **"Probar un rayo"** (Clima, en Tormenta): cae uno delante de la cámara de la vista 3D, con el aviso, el destello, el trueno y la marca. Es el mismo dibujo que hace la DLL (`vtoy/boltview.py`; una prueba los compara punto por punto). No cambia nada del mapa.
+* **Lejos de los inicios (metros)**: ningún rayo cae más cerca que eso de un punto de aparición; de fábrica, 6 m. 0 = en cualquier lado.
+* **Corregido (de la v1.0.91)**: el lugar de la lluvia en los mapas lejos del centro se calculaba contando también la cámara inicial. En `mp_dm_missmarbella`, que la tiene a 3,5 km, la lluvia quedaba en cualquier parte. Ahora cuentan los puntos de inicio y lo que haya cerca de ellos.
+* Mapa: `mp_dmt_chalets_lluvia-1.1.zip`, igual a la 1.0 con la DLL nueva.
+
+## 246. Los bots saben quién está congelado también en los mapas con clima (v1.0.93)
+
+* **Corregido, en el código de Congelados (versión interna 21)**: `BOTS.DLL` lee quién está en el hielo en un lugar fijo de `mp_FreezeTag.dll`. Un mapa con lluvia, nieve o arena tiene su propia copia (`mp_FreezeTag_<mapa>.dll`), que carga aquella al lado para escribirle los datos; con el clima adelante los buscaba 12 KB más allá, no reconocía la DLL y no escribía nada. Los bots jugaban sin saber quién estaba congelado y no iban a rescatar. `BOTS.DLL` no se toca.
+* **Corregido: "Actualizar todas las copias de Congelados" rompía las copias con clima** (v1.0.85 a v1.0.92). Al rehacer la DLL tomaba la lista de funciones del juego y no la del clima, que quedaba sin 7 de las suyas: ese mapa podía cerrar el juego al cargar. Ahora la toma bien, y al pasar el botón de nuevo arregla también las que quedaron rotas.
+* **El zip de esos mapas trae ahora las dos DLL**, `mp_FreezeTag_<mapa>.dll` y `mp_FreezeTag.dll`, también en `serverdll`. Al instalar queda siempre la más nueva.
+* *Revisar antes de jugar* avisa cuando a un mapa así le falta `mp_FreezeTag.dll` en la carpeta del juego.
+* Las copias que ya están hechas se ponen al día con el botón que actualiza las copias de Congelados: conservan sus reglas, su clima, sus armas y sus rayos.
+
+**No probado en el juego.**
+
+## 247. El rayo se ve aunque falte su imagen en demo.vpk (v1.0.94)
+
+* **Corregido: el rayo pegaba pero no se veía** (código de los rayos, versión interna 3). Si `texs\vtoy_rayo.tex` no estaba en `demo.vpk` no se dibujaba nada: ni las chispas, ni la descarga, ni la marca del piso. Ahora, en ese caso, se dibuja todo con `HUMO-03.tex`, un humo que cargan los jugadores del juego. Con su imagen se sigue viendo como antes. Los sonidos (`vtoy_rayo_aviso.ogg` y `vtoy_rayo_cae.ogg`) solo se oyen si están en `demo.vpk`.
+* Un rayo avisado dos veces a la misma PC cuenta como uno solo.
+* Para buscar fallas, `lightning.patch(..., notes=True)` hace una copia que anota en `vtoy_rayo.txt` lo que hacen los rayos. Las copias del editor no anotan nada.
+* Los mapas con rayos hechos antes se ponen al día aplicando otra vez el clima y exportando.
+
+**Probado en el juego** (el rayo se ve, en `mp_dmt_chalets_lluvia`).
+
+## 248. Más opciones para los rayos (v1.0.95)
+
+* En **Clima**, con **Tormenta** y **Rayos que caen en el mapa**, cuatro opciones que antes eran fijas: **segundos hasta el primero de la partida** (de fábrica 8), **segundos de chispas antes de que caiga** (1), **segundos que dura la marca quemada** (40) y **vida que saca sin matar, como mucho** (60).
+* Se ven como mucho 8 marcas a la vez: con una nueva se va la más vieja.
+* "Probar un rayo" usa el aviso y la marca elegidos (la marca, hasta 20 segundos). El código de los rayos no cambió.
+
+**No probado en el juego.**
+
+## 249. Rayos sin chispas de aviso (v1.0.96)
+
+* En **Clima > Tormenta > Rayos que caen en el mapa**: **chispas en el lugar donde va a caer** (viene tildado, como hasta ahora). Sin tildar no se ve nada en el piso antes del rayo: solo se oye su ruido, que viene de ese lugar. El ruido necesita `vtoy_rayo_aviso.ogg` en `demo.vpk` (`hqwavs` y `lqwavs`); sin él, el rayo cae sin ningún aviso.
+* **segundos de chispas antes de que caiga** se llama ahora **segundos de aviso antes de que caiga**: vale con chispas o sin ellas.
+* "Probar un rayo" lo muestra igual. Código de los rayos: versión interna 4.
+* Mapa: `mp_dmt_chalets_lluvia-1.4.zip`, sin chispas.
+
+**No probado en el juego.**
+
+## 250. El rayo que da de lleno mata en el acto (v1.0.97)
+
+Visto en un video de `mp_dmt_chalets_lluvia`: un rayo que se veía encima del jugador le bajó la vida de a poco (100, 61, 23, 0) y la muerte contó como suicidio.
+
+* **Mata en el acto hasta 2,5 metros** (antes 1,5) y **saca vida hasta 5** (antes 4). Ese rayo había caído a unos 2,4 metros: se ve encima, pero quedaba fuera del círculo que mata.
+* **Corregido: a los de alrededor les sacaba cuatro veces lo elegido.** El juego deja prendido fuego al que recibe daño de fuego (`mp_LLama`) y repite el golpe a los 1, 2 y 3 segundos. Ahora los cuatro golpes juntos suman lo que dice **vida que saca sin matar, como mucho**, y nunca le sacan el último punto: el rayo solo mata al que está dentro del círculo.
+* Esas muertes atrasadas contaban como suicidio y le restaban un punto al equipo. Ya no pasan.
+* Las DLL hechas antes conservan sus distancias (1,5 y 4 metros si no se cambiaron) hasta que se aplique el clima con otras. Código de los rayos: versión interna 5.
+* Mapa: `mp_dmt_chalets_lluvia-1.5.zip`.
+
+**No probado en el juego.**
+
+## 251. Tornados, del F1 al F5 (v1.0.98)
+
+En **Clima**, aparte de los rayos: **Tornado**. Va con cualquier clima o sin ninguno, con rayos o sin ellos, en DM, DMT, banderas, DO, Congelados y Carrera Armada. Al aplicar el clima queda en la DLL propia del mapa; ninguna DLL del juego cambia.
+
+* **Qué hace.** Nace en la zona donde se juega, la recorre un rato y se va. Al que está cerca lo arrastra, lo levanta, lo hace girar y lo tira en otro lado. No agarra a nadie bajo techo, en los primeros 4 segundos después de reaparecer ni en los 3 después de soltarlo. A los bots no les hace nada.
+* **Fuerza**, con su ancho, alcance, altura y sonido:
+
+| | Ancho | Arrastra desde | Qué hace |
+|---|---|---|---|
+| F1 | 3 m | 3 m | Levanta un poco y suelta cerca; la caída no hace daño |
+| F2 | 5 m | 5 m | Hasta unos 4 m de alto; la caída casi no hace daño |
+| F3 | 8 m | 8 m | Varias vueltas, hasta 8 m de alto, tira lejos; la caída saca unos 40 |
+| F4 | 12 m | 12 m | Hasta unos 13 m de alto; la caída saca la mitad de la vida o más |
+| F5 | 18 m | 20 m | Cruza el mapa a más de 15 m de alto; la caída casi siempre mata |
+
+* **Al azar.** Con varias fuerzas tildadas, cada vez sale una de ellas; **cualquiera, al azar** tilda las cinco. Lo mismo con las texturas: tierra y polvo, nube, arena, agua, nieve. Todos los jugadores ven el mismo.
+* **Cada tanto o siempre**, segundos sin tornado (de fábrica 120 a 180), segundos hasta el primero, segundos que dura (40) y **la caída saca vida, según la altura**.
+* **Probar un tornado** muestra uno delante de la cámara en la vista 3D, con su sonido.
+* Sus texturas (`vtoy_tornado*.tex`) y sonidos (`vtoy_tornado*.ogg`) van con el zip del mapa, solo los que usa. Hay que reempaquetar `demo.vpk`.
+* **Cómo funciona.** El servidor manda el lugar donde nace con el mismo mensaje de los rayos (4 bytes que el juego no usa) y su último bit prendido; de ese lugar sale lo demás (fuerza, textura, camino), igual en cada PC. Cada PC mueve a su propio jugador con la caída del juego (`CTorrente`): su velocidad en el aire y la altura desde donde cae. A los otros se les avisa con el mensaje de caída del juego. Código: `tools/bolt/tornado.c`, versión interna 7.
+* Mapa: `mp_dmt_chalets_lluvia-1.8.zip`, con los rayos de antes y las cinco fuerzas al azar.
+
+**Probado en el juego:** el F3 de tierra (`mp_dmt_chalets_lluvia-1.7.zip`): se ve, se oye y lleva al jugador a otro lado. **No probado en el juego:** las otras fuerzas y texturas, el azar y las opciones del editor.
+
+## 252. Un mapa renombrado conserva su clima (v1.0.99)
+
+* **Corregido: al guardar un mapa con otro nombre se perdía su clima.** La escena seguía con la DLL del nombre viejo, que solo llueve en el mapa viejo: con el nombre nuevo no había lluvia, nieve ni tormenta (el editor lo avisaba con "contiene el nombre viejo"). Ahora la DLL propia del mapa se hace también con el nombre nuevo, con su lluvia o nieve, sus rayos y su tornado como estaban, en DM, DMT, banderas, DO, Congelados y Carrera Armada. La del nombre viejo no se toca.
+* Mapa: `mp_dmt_chalets_lluvia` pasa a llamarse `mp_dmt_chalets_clima` (`mp_dmt_chalets_clima-1.9.zip`), con todos sus archivos propios con el nombre nuevo y otra vista previa: el mapa desde más arriba, con un rayo y un tornado.
+
+**No probado en el juego.**
+
+## 253. Hasta tres tornados al mismo tiempo (v1.0.100, salió como v1.1.0)
+
+* En **Clima > Tornado > Al mismo tiempo**: **% de las veces que salen dos juntos** y **% de las veces que salen tres juntos**; el resto de las veces sale uno (de fábrica, siempre uno). Se decide al azar cada vez, igual para todos los jugadores.
+* Cada uno tiene su fuerza, su textura, su camino y su sonido. Nacen con unos segundos de diferencia y nunca pasan uno por encima de otro. En un mapa muy chico, si no hay lugar, salen menos.
+* **Probar un tornado** muestra uno, dos o tres según esas probabilidades.
+* Código de los tornados: versión interna 8. Las DLL hechas antes siguen con uno solo hasta que se vuelva a aplicar el clima.
+* Mapa: `mp_dmt_chalets_clima-2.0.zip`: uno el 50 % de las veces, dos el 30 % y tres el 20 %.
+
+**No probado en el juego.**
+
+## 254. El tornado gigante (v1.0.101, salió como v1.1.1)
+
+* En **Clima > Tornado**: **% de que sea el gigante (el triple del F5)**. Cada tornado que nace tiene esa probabilidad de ser el gigante en vez de una de las fuerzas tildadas. En un mapa sin tornado el panel propone 10 %; en 0 no sale nunca.
+* 54 metros de ancho (el F5, 18), arrastra desde 60 (20), levanta a más de 25 metros y la caída mata. Tiene su propio sonido (`vtoy_tornado_gigante.ogg`: hay que reempaquetar `demo.vpk`).
+* **Probar el gigante** lo muestra en la vista 3D.
+* El servidor elige primero la fuerza y después le busca lugar: antes los más grandes salían un poco menos, porque encontraban lugar menos veces. En un mapa chico el gigante puede no entrar: entonces sale uno común.
+* Lo que queda más lejos de lo que el juego dibuja se borra de a poco, no se corta.
+* Código de los tornados: versión interna 9. Las DLL hechas antes siguen como estaban.
+* Mapa: `mp_dmt_chalets_clima-2.1.zip`, con 10 % de gigante.
+
+**No probado en el juego.**
+
+## 255. El tornado también agarra a los bots (v1.0.102)
+
+* **Los tornados levantan, hacen girar y tiran a los bots**, con todas las fuerzas y también el gigante. Si la caída los mata, reaparecen como siempre; si no, siguen jugando desde donde cayeron, con la vida que les quedó. Bajo techo no los agarra.
+* **Los rayos ya les pegaban**: el servidor mira a todos los jugadores, y los bots son jugadores para él. No hubo que cambiar nada.
+* **`BOTS.DLL` no se toca.** Los bots juegan como clientes metidos en el servidor. Mientras uno está en el aire, el servidor repite el mensaje de caída del juego, y así nadie hace caso de la posición que manda el bot; antes de que toque el piso, le manda solo a él el mensaje de aparición del juego, con el lugar donde cae.
+* Lo que no hace: no los arrastra caminando (los agarra de golpe, desde un poco más lejos que a un jugador), y en el aire el bot puede seguir disparando desde donde estaba. Al caer vuelve a elegir arma, como cuando aparece.
+* Dos tornados al mismo tiempo se controlan cada segundo, no cada dos: muy de vez en cuando se podían cruzar.
+* Código de los rayos y tornados: versión interna 10. Las DLL hechas antes siguen como estaban hasta que se vuelva a aplicar el clima.
+* La numeración sigue como 1.0.x: la v1.1.0 y la v1.1.1 son la 1.0.100 y la 1.0.101.
+* Mapa: `mp_dmt_chalets_clima-2.2.zip`; cambian solamente las dos DLL.
+
+**No probado en el juego.**
+
+## 256. Dos tornados que se chocan hacen uno más fuerte (v1.0.103)
+
+* En **Clima > Tornado > Al mismo tiempo**: **% de las veces que dos que salen juntos se chocan y se hace uno más fuerte**. En 0 nunca se cruzan, como antes. En un mapa sin tornado el panel propone 50 %; hace falta que salgan dos o tres juntos.
+* **Cómo es.** Los dos van uno hacia el otro. El más fuerte se traga al otro, que le da vueltas y se deshace, y en 3 segundos crece a la fuerza siguiente a la mayor de las dos: F1 + F1 = F2, F3 + F2 = F4, F5 + cualquiera = el gigante. Cambia también su sonido, lo que arrastra, lo que levanta y el daño de la caída.
+* El jugador o el bot que venía girando en el más débil sigue en el que queda.
+* Cada vez que salen juntos hay un choque como mucho. Si en el mapa no hay lugar para que se encuentren, sale como siempre.
+* **Probar un choque** lo muestra en la vista 3D.
+* **Cómo funciona.** El servidor busca para el segundo un lugar cuyo camino se encuentre con el del primero y, cuando están cerca, lo avisa a todos con el mismo mensaje de siempre: en todas las PC se unen los mismos dos, a la vez.
+* Un bot que cae sin hacerse daño conserva la cuenta de la vida que tenía (antes, él se creía con 100).
+* El zip del mapa lleva también el sonido de las fuerzas a las que puede llegar.
+* Código de los rayos y tornados: versión interna 11. Las DLL hechas antes siguen como estaban hasta que se vuelva a aplicar el clima.
+* Mapa: `mp_dmt_chalets_clima` pasa a llamarse `mp_dmt_chalestorm` (`mp_dmt_chalestorm-2.3.zip`), con 75 % de choques cuando salen juntos.
+
+**No probado en el juego.**
+
+## 257. Panel de clima más corto, sirena, y el que entra tarde ve el tornado (v1.0.104)
+
+* **Corregido: el que entraba a la partida con un tornado en marcha no lo veía** ni lo arrastraba, hasta el siguiente. Ahora el servidor repite cada tanto dónde está cada uno (cada 1,25 s con los 40 s de fábrica), y el que entra lo ve en el mismo lugar que los demás, también si ya creció por un choque.
+* **Panel de clima.** Arriba, el clima tildado y tres botones que ponen todo de una vez: **Suave** (liviano, sin rayos ni tornado), **Normal** (la tormenta con sus rayos) y **Extremo** (al máximo, con rayos seguidos en la tormenta y tornados con cualquier clima). Las opciones de la lluvia, los rayos y el tornado, la DLL de modo y las pruebas quedan plegadas abajo.
+* **Una sirena antes de que llegue** el tornado (**Clima > Opciones del tornado**), de 3 a 30 segundos antes. Se oye en todo el mapa; si salen varios juntos suena una vez. De fábrica está apagada. Sonido propio: `vtoy_sirena.ogg`, que va en el zip solo si está tildada.
+* **El gigante arrastra desde 40 metros**, no desde 60. Su tamaño, la altura y el daño son los mismos.
+* **Textos sin traducir: ninguno.** Había 388 en la lista: 283 se tradujeron al español y al portugués, y los otros 105 no son textos para traducir (nombres internos, y la ficha del zip, que va siempre en español). Además, 17 mensajes que ya estaban traducidos salían mitad en inglés.
+* Los bots siguen como estaban.
+* Código de los rayos y tornados: versión interna 12. Las DLL hechas antes siguen como estaban hasta que se vuelva a aplicar el clima.
+* Mapa: `mp_dmt_chalestorm-2.4.zip`, sin sirena; cambian solamente las dos DLL.
+
+**No probado en el juego.**
+
+## 258. Clima en varios mapas de una vez (v1.0.105)
+
+* **Clima > Ponerlo en varios mapas...** (y **Archivo > Clima en varios mapas...**): el clima del panel, con sus rayos y su tornado, en todos los mapas que se tilden, sin abrirlos. Hay botones para tildar todos, ninguno o los de un modo (DM, DMT, B, DO, CONT).
+* **En una copia de cada mapa** (de fábrica): `mp_dmt_garaje` queda como está y al lado aparece `mp_dmt_garaje_clima`, con el mismo `.opt` y `.hm`, su imagen del menú y su propia DLL. El agregado del nombre se puede cambiar. Si se repite con otro clima, la copia hecha antes recibe el nuevo; un mapa que ya se llamaba así no se toca.
+* **O en los mismos mapas**: solo cambia el `.scn`, que queda como estaba en un `.bak`.
+* Además, si se quiere: el cielo de tormenta y la niebla oscura (o la bruma de la arena), la línea en `scenes.txt`, los caminos de los bots, las DLL en la carpeta del juego, el zip de cada mapa y reempaquetar `demo.vpk` al terminar.
+* Un mapa que falla no frena a los demás, y la ventana dice por qué: no está la DLL de su modo, es el que está abierto, juega Carrera Armada, o el nombre con el agregado pasa de 23 letras (`mp_dmt_anderguater_clima`: con `_agua`, por ejemplo, entra).
+* Controlado con 83 mapas a la vez (DM, DMT, banderas y Destruir el objetivo): los originales quedaron iguales, byte por byte.
+
+**No probado en el juego.**
+
+## 259. Importar las ParedT.nfo de otro mapa (v1.0.106)
+
+* **Objetos > Importar ParedT.nfo (paredes) de otro mapa...**: trae al mapa abierto las paredes invisibles de otro, en el mismo lugar, con su tamaño, su giro y su tipo de módulo (`mp_Cosa`, `mp_Door` o `RenderNFO`). La lista muestra solo los mapas que tienen, con cuántas; también se puede elegir un archivo `.scn` de cualquier carpeta.
+* Las que ya están no se repiten. Con la opción tildada, entran en lugar de las que tiene el mapa abierto.
+* Si un mapa no tiene ninguna guardada, lo dice. Al importar se prende **Mostrar ParedT.nfo (pared)** para que se vean.
+* Antes solo se podían copiar por tipo de módulo (**Copiar módulos de otro mapa**), mezcladas con las otras cosas del mismo tipo.
 
 **No probado en el juego.**

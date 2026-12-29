@@ -66,6 +66,7 @@ FUNCTIONS = [
         ("Model from a Half-Life / CS 1.6 .mdl...", "win:show_mdl", "Turns a Half-Life or Counter-Strike model into one of the game."),
         ("Decorations from a map (.bsp: signs, graffiti, lights, garlands)...", "win:show_bspdeco",
          "Takes signs, graffiti and lights from a Counter-Strike map."),
+        ("Import ParedT.nfo (walls) from another map...", "win:show_walls", "The invisible walls of another map, or of a .scn file, into the open one."),
         ("Copy modules from another map", "menu:Objects", "Start points, health packs, sounds... of another map, with their place."),
     ]),
     ("Collision", [
@@ -92,7 +93,7 @@ FUNCTIONS = [
         ("Decals", "dbg:Decals", "Glows, stains and marks on the walls and the floor."),
         ("Weather: sky / moon", "sec:Weather: sky / moon", "Sky, moon, fog and ready-made looks."),
         ("Scene", "dbg:Scene", "Fog, how far the game draws, and the moon."),
-        ("Weather: rain, storm, snow (this map)", "sec:Weather: rain, storm, snow (this map)", "Rain, storm or snow for this map, with their sound."),
+        ("Weather: rain, storm, snow, sandstorm (this map)", "sec:Weather: rain, storm, snow, sandstorm (this map)", "Rain, storm, snow or a sandstorm for this map, with their sound and their picture, seen in the 3D view."),
         ("Sounds and particles", "sec:Sounds and particles", "How far each sound reaches, smoke, fire and other particles."),
         ("Animations (.key): speed and route", "sec:Animations (.key): speed and route", "Makes an animation faster or slower, or changes its way."),
         ("Saved views (Ctrl+1 ... 9)", "sec:Saved views (Ctrl+1 ... 9)", "Keeps places of the camera to go back to them."),
@@ -137,6 +138,7 @@ FUNCTIONS = [
         ("Export this map as .zip...", "zip:", "The map with everything it needs, to share it."),
         ("Export maps as .zip (without opening them)...", "win:show_expmany", "Several maps at once."),
         ("Team deathmatch maps to Congelados...", "win:show_tocont", "Several maps at once, each with the same .opt and .hm as the first one."),
+        ("Weather on several maps...", "win:show_wxmany", "The weather of the panel on the maps you tick, on copies of them or on themselves."),
         ("Ways for the bots (TOL Revival)...", "win:show_bots", "Works out where the bots can walk on a map, in the file that BOTS.DLL reads."),
         ("Update every Congelados copy (game and server)", "menu:File", "Brings the old mp_FreezeTag DLLs up to date, each with its own rules."),
         ("Check before playing...", "win:show_check", "Tells which maps lack a DLL, their bots' file, their picture or their line in scenes.txt."),
@@ -210,7 +212,7 @@ STEPS = [
     ("Textures, light and weather", [
         ("fn", ["Paint faces (change texture per face)", "Textures: search / replace", "Put a picture on a wall (graffiti, poster)...",
                 "Lights", "Automatic light (lightmaps: sun shadows, lamps)...", "Weather: sky / moon",
-                "Weather: rain, storm, snow (this map)", "Sounds and particles"]),
+                "Weather: rain, storm, snow, sandstorm (this map)", "Sounds and particles"]),
     ]),
     ("Game mode", [
         ("p", "Choose the mode first, then place what it needs. Before changing any DLL, save a copy of the game's standard ones: it takes "

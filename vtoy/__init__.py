@@ -13,7 +13,7 @@ APP_NAME = "VToyEditor Plus+"
 APP_AUTHOR = "Lahrenheit"
 APP_URL = "https://github.com/Lahrenheit/VToyEditorPlus"
 APP_BASED_ON = "Based on Patoke's VToyEditor"
-APP_REV = "v1.0.88"
-APP_REV_DATE = "23/12/2026 12:55"
+APP_REV = "v1.0.106"
+APP_REV_DATE = "26/12/2026 23:26"
 APP_VERSION = APP_REV                      # the version (About, update check, the .exe's properties:
 #                                            version_info.txt is written from it by tools/make_version_info.py)

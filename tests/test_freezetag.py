@@ -289,7 +289,7 @@ def test_the_modes_own_dll(tmp_path):
     import zlib
     from vtoy import gamemode
     # a change of the rules' code asks for a new F.VERSION (the installer keeps the newer mp_FreezeTag.dll): change both here
-    assert (F.VERSION, zlib.crc32(F.code())) == (20, 0x8a28a8ac)
+    assert (F.VERSION, zlib.crc32(F.code())) == (21, 0xd2abcf7f)
     assert gamemode.MODES["CONT"][:2] == ("Congelados (Freeze Tag)", "mp_FreezeTag.dll")
     from test_batch7 import _st
     st = _st(str(tmp_path), "mp_dmt_garaje.scn")

@@ -12,6 +12,7 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from .. import crop as cropmod
+from .. import weatherlooks
 
 F = np.array([1.0, 1.0, -1.0])
 
@@ -161,6 +162,21 @@ class MoreOps2:
         return msg
 
     # ================================================================================== 2. weather / sky presets
+    def sand_haze(self, picture: str, metres: float = 60.0) -> str:
+        """The haze of a sandstorm: the scene's fog in the colour of its sand (weatherlooks.HAZE; a picture of one's own: its own), so thick
+        that nothing is seen ``metres`` away."""
+        from ..tex import Texture
+        rgb = weatherlooks.HAZE.get(picture)
+        if rgb is None:
+            a = np.asarray(Texture.load(self.weather_picture_file(picture)).decode(), np.float64)
+            w = a[..., 3:] + 1e-6
+            rgb = tuple(int(v) for v in (a[..., :3] * w).sum((0, 1)) / w.sum())
+        self.push_undo(False, "sand haze", env=True)
+        far = float(max(5.0, min(400.0, metres))) * 100.0
+        self.scene.fog_color, self.scene.fog_near, self.scene.fog_far = tuple(rgb), far * 0.05, far
+        self.dirty_scene = True
+        return f"fog {rgb[0]}, {rgb[1]}, {rgb[2]}: nothing is seen {far / 100:.0f} m away (save the scene)"
+
     def weather_preset(self, name: str, lights: bool = True) -> str:
         """Sky, fog (and, with ``lights``, the ambient light and the suns' colour) for a look: day, sunset, night, storm, fog."""
         if name not in PRESETS:
@@ -2803,18 +2819,27 @@ class NewMapOps:
     RAIN_SOUNDS = {"drizzle": "wavs/vtoy_lluvia_fina.wav", "steady": "wavs/vtoy_lluvia_pareja.wav",
                    "heavy": "wavs/vtoy_lluvia_fuerte.wav", "roof": "wavs/vtoy_lluvia_techo.wav",
                    "leaves": "wavs/vtoy_lluvia_hojas.wav", "windy": "wavs/vtoy_lluvia_viento.wav",
-                   "puddles": "wavs/vtoy_lluvia_charcos.wav"}
+                   "puddles": "wavs/vtoy_lluvia_charcos.wav", "flood": "wavs/vtoy_lluvia_diluvio.wav",
+                   "window": "wavs/vtoy_lluvia_ventana.wav", "gutter": "wavs/vtoy_lluvia_canaleta.wav",
+                   "inside": "wavs/vtoy_lluvia_adentro.wav", "hail": "wavs/vtoy_lluvia_granizo.wav"}
+    SAND_SOUNDS = {"wind": "wavs/vtoy_arena_viento.wav", "waves": "wavs/vtoy_arena_rafagas.wav", "grains": "wavs/vtoy_arena_granos.wav",
+                   "storm": "wavs/vtoy_arena_fuerte.wav", "howl": "wavs/vtoy_arena_aullido.wav", "dunes": "wavs/vtoy_arena_suave.wav",
+                   "canyon": "wavs/vtoy_arena_canon.wav", "street": "wavs/vtoy_arena_pueblo.wav"}
     THUNDER_FILES = {"near_1": "wavs/vtoy_trueno_cerca_a.wav", "near_2": "wavs/vtoy_trueno_cerca_b.wav",
                      "near_3": "wavs/vtoy_trueno_cerca_c.wav", "far_1": "wavs/vtoy_trueno_lejos_a.wav",
-                     "far_2": "wavs/vtoy_trueno_lejos_b.wav", "far_3": "wavs/vtoy_trueno_lejos_c.wav"}
+                     "far_2": "wavs/vtoy_trueno_lejos_b.wav", "far_3": "wavs/vtoy_trueno_lejos_c.wav",
+                     "dry_1": "wavs/vtoy_trueno_seco_a.wav", "dry_2": "wavs/vtoy_trueno_seco_b.wav", "dry_3": "wavs/vtoy_trueno_seco_c.wav",
+                     "roll_1": "wavs/vtoy_trueno_largo_a.wav", "roll_2": "wavs/vtoy_trueno_largo_b.wav", "roll_3": "wavs/vtoy_trueno_largo_c.wav"}
     THUNDER_SETS = {"both": ("near_1", "near_2", "near_3", "far_1", "far_2", "far_3"),
-                    "near": ("near_1", "near_2", "near_3") * 2, "far": ("far_1", "far_2", "far_3") * 2}
+                    "near": ("near_1", "near_2", "near_3") * 2, "far": ("far_1", "far_2", "far_3") * 2,
+                    "dry": ("dry_1", "dry_2", "dry_3") * 2, "roll": ("roll_1", "roll_2", "roll_3") * 2,
+                    "all": ("dry_1", "near_2", "dry_3", "far_1", "roll_2", "roll_3")}
 
     def own_sound_of(self, name: str) -> tuple:
         """(its name at 100 %, volume) of a sound of the editor (snow, rain, thunder), whatever its volume; ('', 100): not one."""
         import re
         m = re.match(r"(.+?)(?:_(\d{1,2}))?\.(?:wav|ogg)$", os.path.basename(str(name).replace("\\", "/")), re.I)
-        for n in (*self.SNOW_SOUNDS.values(), *self.RAIN_SOUNDS.values(), *self.THUNDER_FILES.values()):
+        for n in (*self.SNOW_SOUNDS.values(), *self.RAIN_SOUNDS.values(), *self.THUNDER_FILES.values(), *self.SAND_SOUNDS.values()):
             if m and m.group(1).lower() == os.path.basename(n)[:-4].lower():
                 return n, int(m.group(2) or 100)
         return "", 100
@@ -2880,24 +2905,34 @@ class NewMapOps:
                 out["rain"] = m == "?" or m == self.rain_map_name().lower()
                 out["storm"] = not dllpatch.weather_calm(d)
                 out["splash"] = dllpatch.weather_splash(d)          # (the mode's own: on until taken off)
+            from .. import lightning
+            falls = lightning.settings(d) or {"bolts": False, "tornado": None}
+            out["bolts"], out["tornado"], out["can_bolts"] = falls if falls["bolts"] else None, falls["tornado"], lightning.can_have(d)
             out["thunder"], out["rain_vol"] = dllpatch.shower_volumes(d)
             drops, snow = dllpatch.weather_drops_snow(d)
-            out["snow"] = bool(snow and out["rain"])
+            kind = next((k for k, v in weatherlooks.KINDS.items() if v == snow), "") if out["rain"] else ""
+            out["snow"], out["sand"] = kind == "snow", kind == "sand"
             out["amount"] = int(round(100.0 * drops / dllpatch.RAIN_DROPS)) if drops else 100
-            if out["snow"]:
-                sp = dllpatch.weather_snow(d).get("speed")       # (kept as vtShower's own: the flakes go SNOW_REAL x)
-                out["snow_speed"] = tuple(v * dllpatch.SNOW_REAL for v in sp) if sp else None
-                out["snow_pause"] = dllpatch.weather_snow(d).get("pause")
-                kind, vol = self.snow_sound_of((dllpatch.shower_sounds(d) or [""])[0])
-                out["snow_sound"], out["snow_vol"] = kind or "none", vol
+            if kind:
                 sn = dllpatch.weather_snow(d)
-                out["snow_picture"], out["snow_size"] = self.snow_picture_of(sn.get("texture")), sn.get("size") or None
+                sp = tuple(v * dllpatch.SNOW_REAL for v in sn.get("speed") or (0, 0, 0))    # (kept as vtShower's own: the flakes go SNOW_REAL x)
+                fall, wind, turn = weatherlooks.wind_of(sp)
+                out["look"] = {"kind": kind, "picture": weatherlooks.picture_of(kind, sn.get("texture")), "size": sn.get("size") or 0.0,
+                               "length": sn.get("length", 0.0), "dust": sn.get("dust", 0.5), "fall": round(fall), "wind": round(wind),
+                               "turn": round(turn), "pause": sn.get("pause"), "texture": sn.get("texture") or ""}
+            if kind == "snow":
+                out["snow_speed"], out["snow_pause"] = sp, sn.get("pause")
+                out["snow_picture"], out["snow_size"] = out["look"]["picture"], sn.get("size") or None
                 out["snow_texture"] = sn.get("texture") or ""
+            if kind in ("snow", "sand"):
+                snd, vol = self.snow_sound_of((dllpatch.shower_sounds(d) or [""])[0])
+                out[kind + "_sound"], out[kind + "_vol"] = snd or "none", vol
             else:
                 out["rain_sound"], out["thunder_sound"] = self.storm_sounds_of(dllpatch.shower_sounds(d))
         except (ValueError, struct.error):
             pass
         out.setdefault("snow", False)
+        out.setdefault("sand", False)
         out.setdefault("amount", 100)
         return out
 
@@ -2911,10 +2946,10 @@ class NewMapOps:
                    "creak": "wavs/vtoy_nieve_crujidos.wav", "drift": "wavs/vtoy_nieve_arrastre.wav"}
 
     def snow_sound_of(self, name: str) -> tuple:
-        """('snow', 60) of wavs/vtoy_nieve_viento_60.wav; ('', 100): not one of the snow's sounds."""
+        """('snow', 60) of wavs/vtoy_nieve_viento_60.wav; ('', 100): not one of the snow's (or the sandstorm's) sounds."""
         import re
         m = re.match(r"(.+?)(?:_(\d{1,2}))?\.(?:wav|ogg)$", os.path.basename(str(name).replace("\\", "/")), re.I)
-        for kind, n in self.SNOW_SOUNDS.items():
+        for kind, n in (*self.SNOW_SOUNDS.items(), *self.SAND_SOUNDS.items()):
             if m and m.group(1).lower() == os.path.basename(n)[:-4].lower():
                 return kind, int(m.group(2) or 100)
         return "", 100
@@ -2949,6 +2984,15 @@ class NewMapOps:
         if getattr(self, "_rain_made", ("",))[0] != kind:      # (another volume of the same one: at once)
             self._rain_made = (kind, weather_sounds.rain_wave(kind))
         return self._preview(self._rain_made[1], vol, weather_sounds.RATE)
+
+    def sand_preview(self, kind: str, vol: int = 100) -> str:
+        """The sound of a sandstorm (SAND_SOUNDS) at ``vol`` %, to listen to in the editor."""
+        from .. import weather_sounds
+        if kind not in self.SAND_SOUNDS:
+            return ""
+        if getattr(self, "_sand_made", ("",))[0] != kind:
+            self._sand_made = (kind, weather_sounds.sand_wave(kind))
+        return self._preview(self._sand_made[1], vol, weather_sounds.RATE)
 
     def thunder_preview(self, kind: str, vol: int = 100) -> str:
         """Three thunders of a set (``game``: one of the game's), one after another."""
@@ -3006,7 +3050,7 @@ class NewMapOps:
     def snow_sound(self, kind: str, vol: int = 100) -> str:
         """The sound of the snow (``kind`` of SNOW_SOUNDS, at ``vol`` %), into the export folder's hqwavs and lqwavs (it goes
         with the map's zip; vtoy/assets/sounds, made by tools/make_wind_sounds.py): its name for the game, or '' ('none')."""
-        name = self.SNOW_SOUNDS.get(kind or "none", "")
+        name = self.SNOW_SOUNDS.get(kind or "none", "") or self.SAND_SOUNDS.get(kind or "none", "")
         if not name:
             return ""
         return self.own_sound(name, int(max(1, vol)))
@@ -3037,7 +3081,8 @@ class NewMapOps:
                          snow_speed: float = 120.0, snow_wind: float = 0.0, snow_sound: str = "none",
                          snow_flake: bool = True, log: bool = False, snow_pause: Optional[tuple] = None,
                          snow_vol: int = 100, snow_picture: str = "crystals", snow_size: float = 0.0,
-                         rain_sound: str = "game", thunder_sound: str = "game") -> str:
+                         rain_sound: str = "game", thunder_sound: str = "game", look: Optional[dict] = None, snow_turn: float = 0.0,
+                         bolts: Optional[dict] = None, tornado: Optional[dict] = None) -> str:
         """Rain on THIS map, in any mode: Marbella's shower with its storm (``storm``: lightning flashes and thunder) or
         calm rain, its thunder / rain at ``thunder`` / ``rain_vol`` % (quieter copies of the game's sounds, for this map
         only).  Destroy the target: the map's DO copy makes the shower itself (bomb zones and bomb time stay; ``splash``:
@@ -3054,21 +3099,41 @@ class NewMapOps:
         ``snow_pause`` (seconds it snows, seconds it does not): it stops now and then, coming and going in 4 seconds, the
         wind with it (each PC by its own clock); None or 0 seconds stopped: it never stops.
         ``snow_picture``: which flakes (SNOW_PICTURES, or the file of a picture of one's own: own_snow_picture), ``snow_size`` cm
-        across (0: the picture's usual size).  ``rain_sound`` / ``thunder_sound``: 'game' or one of RAIN_SOUNDS / THUNDER_SETS."""
-        from .. import dllpatch, gamemode
+        across (0: the picture's usual size).  ``rain_sound`` / ``thunder_sound``: 'game' or one of RAIN_SOUNDS / THUNDER_SETS.
+        ``look``: the rain with a picture of its own, or a sandstorm - {'kind': 'rain' / 'sand', 'picture': one of weatherlooks.PICTURES[kind] or
+        a file of one's own ('game': the game's rain), 'size' cm across, 'length' how many times longer than wide, 'fall' and 'wind' cm per
+        second, 'turn' degrees the wind is turned; the sandstorm: 'dust' 0 - 1 how thick its clouds are, 'sound' of SAND_SOUNDS and 'vol' %}.
+        It comes in from the side, as fast as the wind, close to no fall, none under a roof; no thunder, no flashes.
+        ``bolts``: with a storm, lightning that falls on the map (lightning.DEFAULTS: every how many seconds, near whom, whether
+        it kills and how near); None: only the flashes of the sky.
+        ``tornado``: with any weather or none, a tornado now and then (lightning.TORNADO: its strengths F1 to F5, its pictures, how often,
+        how long, whether the fall hurts); None: none."""
+        from .. import dllpatch, gamemode, lightning
         from ..binutil import VStr
         amount = max(10, min(100, int(amount)))
         drops = 0 if amount >= 100 else int(round(dllpatch.RAIN_DROPS * amount / 100.0))
-        snow = bool(snow and rain)
-        snow_vec = None
-        if snow:
-            storm = False
-            sp = float(max(10.0, min(1500.0, snow_speed)))
-            wn = float(max(0.0, min(1500.0, snow_wind)))
-            snow_vec = tuple(v / dllpatch.SNOW_REAL for v in (wn * 0.8, -sp, wn * 0.6))
-            flake, usual = self.SNOW_PICTURES.get(snow_picture, (snow_picture, None, dllpatch.SNOW_FLAKE_SIZE))[::2]
+        look = dict(look or {}) if rain and not snow else {}
+        if look.get("kind") == "rain" and look.get("picture", "game") == "game":
+            look = {}
+        if snow and rain:
+            look = {"kind": "snow", "picture": snow_picture, "size": snow_size, "fall": max(10.0, float(snow_speed)), "wind": snow_wind,
+                    "turn": snow_turn, "sound": snow_sound, "vol": snow_vol}
+        kind = look.get("kind", "")                        # snow, rain (drops of its own), sand; '' the game's rain
+        if kind and kind not in weatherlooks.KINDS:
+            raise ValueError("weather: snow, rain or sand")
+        snow, sand = kind == "snow", kind == "sand"
+        if kind:
+            storm = storm and kind == "rain"
+            sp = float(max(0.0, min(3000.0, look.get("fall", 1500.0 if kind == "rain" else 30.0))))
+            wn = float(max(0.0, min(3000.0, look.get("wind", 0.0))))
+            snow_vec = tuple(v / dllpatch.SNOW_REAL for v in weatherlooks.wind_vector(sp, wn, float(look.get("turn", 0.0))))
+            flake, _asset, usual, usual_length = weatherlooks.PICTURES[kind].get(look["picture"], (look["picture"], None, {"snow": 8.0, "rain": 3.0, "sand": 34.0}[kind],
+                                                                                                   {"snow": 0.0, "rain": 8.0, "sand": 1.0}[kind]))
             self.make_snow_texture(flake)
-            snow_size = float(max(2.0, min(30.0, snow_size or usual)))
+            least, most = weatherlooks.SIZES[kind]
+            snow_size = float(max(least, min(most, look.get("size") or usual)))
+            length = float(max(0.0, min(40.0, usual_length if look.get("length") is None else look["length"])))
+            dust = float(max(0.0, min(1.0, look.get("dust", 0.5))))
         src = self.mode_dll_source()
         changed = ""
         if mode and mode in gamemode.MODES and gamemode.mode_of(self.scene) != mode:
@@ -3079,9 +3144,9 @@ class NewMapOps:
         if not src or not os.path.isfile(src):
             raise ValueError("the mode DLL was not found: pick it in the game folder")
         d = open(src, "rb").read()
-        sounds = self._storm_sounds(thunder, rain_vol, rain_sound, thunder_sound if storm else "game") if rain and not snow else [""] * len(dllpatch.SHOWER_SOUNDS)
-        if snow:
-            wind = self.snow_sound(snow_sound, snow_vol)
+        sounds = self._storm_sounds(thunder, rain_vol, rain_sound, thunder_sound if storm else "game") if rain and not (snow or sand) else [""] * len(dllpatch.SHOWER_SOUNDS)
+        if kind:
+            wind = self.snow_sound(look.get("sound", "none"), look.get("vol", 100)) if snow or sand else ""
             if wind:
                 sounds = [wind] + [""] * (len(dllpatch.SHOWER_SOUNDS) - 1)
             if snow_pause and float(snow_pause[1]) > 0:
@@ -3091,23 +3156,27 @@ class NewMapOps:
                 snow_pause = None
             dllpatch.snow_speed_now = snow_vec
             dllpatch.snow_look_now = (flake, snow_size)
+            dllpatch.weather_shape_now = (length, dust) if not snow else None
+        code = weatherlooks.KINDS.get(kind, 0)
+        bolts = lightning.chosen(bolts, tornado, bool(rain and storm and not (snow or sand)))
         vols = (int(thunder), int(rain_vol)) if rain else (100, 100)
         self.push_undo(False, "weather DLL")
         dllpatch.snow_flake_now = bool(snow_flake)
         dllpatch.weather_log_now = bool(log)
         try:
             if dllpatch.can_have_bomb_rain(d):
-                name, dst, base = self._build_do_dll(src, weather=(bool(rain), bool(storm), bool(rain and splash and not snow),
-                                                                   sounds, vols, drops, snow))
+                name, dst, base = self._build_do_dll(src, weather=(bool(rain), bool(storm), bool(rain and splash and not (snow or sand)),
+                                                                   sounds, vols, drops, code), bolts=bolts)
             elif dllpatch.can_have_weather(d):
-                name, dst, base = self._build_mode_dll(src, weather=(bool(rain), bool(storm), sounds, vols, drops, snow,
-                                                                     {"splash": bool(splash)}))
+                name, dst, base = self._build_mode_dll(src, weather=(bool(rain), bool(storm), sounds, vols, drops, code,
+                                                                     {"splash": bool(splash), "over": True}), bolts=bolts)
             else:
                 name = None
         finally:
             dllpatch.snow_speed_now = None
             dllpatch.snow_pause_now = None
             dllpatch.snow_look_now = None
+            dllpatch.weather_shape_now = None
             dllpatch.snow_flake_now = True
             dllpatch.weather_log_now = False
         if name is None:
@@ -3120,17 +3189,25 @@ class NewMapOps:
         self._wg_key = None
         if not rain:
             what = "no rain"
-        elif snow:
-            what = "snow (no thunder, no lightning)" + (f", {amount} % of the flakes" if drops else "")
-            what += f", falling at {int(round(sp))} cm/s, flakes of {snow_size:g} cm (texs/{flake})"
+        elif snow or sand:
+            what = ("snow" if snow else "sandstorm") + " (no thunder, no lightning)" + (f", {amount} % of the {'flakes' if snow else 'sand'}" if drops else "")
+            what += f", falling at {int(round(sp))} cm/s, flakes of {snow_size:g} cm (texs/{flake})" if snow else \
+                f", crossing at {int(round(wn))} cm/s from the side (texs/{flake})"
             if not dllpatch.can_have_bomb_rain(d):
                 what += ", bouncing off the floor" if splash else ", no bouncing off the floor"
             if snow_pause:
-                what += f", {int(snow_pause[0])} s of snow and {int(snow_pause[1])} s without it"
-            if snow_sound and snow_sound != "none":
-                what += f"; its sound {os.path.basename(sounds[0])[:-4]}.ogg at {int(max(1, min(100, snow_vol)))} % (written to the game's hqwavs and lqwavs too)"
+                what += f", {int(snow_pause[0])} s of {'snow' if snow else 'sand'} and {int(snow_pause[1])} s without it"
+            if look.get("sound", "none") != "none":
+                what += f"; its sound {os.path.basename(sounds[0])[:-4]}.ogg at {int(max(1, min(100, look.get('vol', 100))))} % (written to the game's hqwavs and lqwavs too)"
         else:
             what = "rain" + (" with thunder and lightning" if storm else " without storm (no thunder, no lightning)")
+            if bolts and bolts["bolts"] and self.bolt_settings(dst):
+                what += f"; lightning falls every {bolts['every'][0]:g} to {bolts['every'][1]:g} s" + \
+                    (f": it kills up to {bolts['radius']:g} m from it" if bolts["damage"] else ", it hurts nobody")
+            elif bolts and bolts["bolts"]:
+                what += "; WARNING: no falling lightning in this mode"
+            if kind:
+                what += f", drops of its own (texs/{flake}, {snow_size:g} cm wide), falling at {int(round(sp))} cm/s" + (f" with a wind of {int(round(wn))} cm/s" if wn else "")
             if drops:
                 what += f", {amount} % of the drops"
             if splash and dllpatch.can_have_bomb_rain(d):
@@ -3140,55 +3217,89 @@ class NewMapOps:
             if any(sounds):
                 what += f"; thunder at {int(thunder)} %, rain at {int(rain_vol)} % (" + \
                         ", ".join(dict.fromkeys(os.path.basename(n) for n in sounds if n)) + " - they go with the map's zip)"
+        if bolts and bolts["tornado"]:
+            t = bolts["tornado"]
+            if (self.bolt_settings(dst) or {}).get("tornado"):
+                force = ", ".join(f"F{f}" for f in t["force"])
+                if t["every"][1] <= 0:
+                    what += f"; there is always a tornado ({force}), {t['lasts']:g} s each one"
+                else:
+                    what += f"; a tornado ({force}) of {t['lasts']:g} s, with {t['every'][0]:g} to {t['every'][1]:g} s between them"
+                if any(t["more"]):
+                    what += f"; two at the same time {t['more'][0]} % of the times and three {t['more'][1]} %"
+                if t["giant"]:
+                    what += f"; the giant one {t['giant']} % of the times"
+                if t["merge"] and sum(t["more"]):
+                    what += f"; two that are together meet {t['merge']} % of the times and become a stronger one"
+                if t["siren"]:
+                    what += f"; a siren {t['siren']} s before"
+                if not t["fall"]:
+                    what += "; its fall does no harm"
+            else:
+                what += "; WARNING: no tornado in this mode"
         if changed:
             what += f"; the map now plays as {changed} (check its start points, flags or bomb zones)"
-        if snow and not snow_flake:
+        if kind and not snow_flake:
             what += "; the game's drop picture (test)"
         if log:
             what += f"; it writes {dllpatch.WEATHER_LOG} in the game's folder step by step (test: apply again without it)"
         return (f"{name}: {what}. Copy it into the game folder (next to {base}.dll) on every player's PC, and its server "
                 f"copy (serverdll/{name}) on the server - save the scene")
 
-    # the pictures of the flakes, four in each (tools/snow): the file in texs/, the editor's asset, the usual size in cm
-    SNOW_PICTURES = {"real": ("vtoy_copos_reales.tex", "flakes_real.tex", 8.0), "big": ("vtoy_copos_grandes.tex", "flakes_big.tex", 11.0),
-                     "fine": ("vtoy_copos_finos.tex", "flakes_fine.tex", 6.0), "soft": ("vtoy_copos_suaves.tex", "flakes_soft.tex", 6.0),
-                     "crystals": ("vtoy_copos_nieve.tex", "flakes.tex", 8.0)}
-    OWN_SNOW = "vtoy_copos_mio_"
+    # the pictures of the flakes, four in each (vtoy/weatherlooks.py): the file in texs/, the editor's asset, the usual size in cm
+    SNOW_PICTURES = weatherlooks.PICTURES["snow"]
+    OWN_SNOW = weatherlooks.OWN["snow"]
 
     def snow_picture_of(self, texture) -> str:
         """'real' ... of the flakes' file; the file itself when it is somebody's own picture."""
-        t = str(texture or "").lower()
-        if t.startswith(self.OWN_SNOW):
-            return str(texture)
-        return next((k for k, v in self.SNOW_PICTURES.items() if v[0] == t), "crystals")
+        return weatherlooks.picture_of("snow", texture)
 
-    def own_snow_pictures(self) -> list:
-        """The pictures of snow somebody put in this game's data (own_snow_picture)."""
+    def own_snow_pictures(self, kind: str = "snow") -> list:
+        """The pictures of snow (``kind``: of drops, of sand) somebody put in this game's data (own_snow_picture)."""
         d = os.path.join(self.fs.root, "texs")
         t = os.path.getmtime(d) if os.path.isdir(d) else 0
         if getattr(self, "_own_snow", (None,))[0] != (d, t):
-            self._own_snow = ((d, t), sorted(f for f in (os.listdir(d) if t else ()) if f.lower().startswith(self.OWN_SNOW) and f.lower().endswith(".tex")))
-        return list(self._own_snow[1])
+            own = tuple(weatherlooks.OWN.values())
+            self._own_snow = ((d, t), sorted(f for f in (os.listdir(d) if t else ()) if f.lower().startswith(own) and f.lower().endswith(".tex")))
+        return [f for f in self._own_snow[1] if f.lower().startswith(weatherlooks.OWN[kind])]
 
-    def _snow_look(self, extra: dict):
-        """The flakes of a copy made again (its weapons, its zones ...): the ones it had."""
+    def _weather_was(self, extra: dict) -> None:
+        """The snow, sand ... of a copy made again (its weapons, its zones ...): the speed, picture and size it had."""
+        from .. import dllpatch
+        dllpatch.snow_speed_now = tuple(extra["speed"])
+        dllpatch.snow_pause_now = extra.get("pause")
         t = str(extra.get("texture") or "")
-        known = t.lower().startswith(self.OWN_SNOW) or t.lower() in [v[0] for v in self.SNOW_PICTURES.values()]
-        return (t, float(extra["size"])) if known and extra.get("size") else None
+        dllpatch.snow_look_now = (t, float(extra["size"])) if weatherlooks.kind_of(t) and extra.get("size") else None
+        dllpatch.weather_shape_now = (float(extra.get("length") or 0.0), float(extra.get("dust") or 0.0)) if extra.get("kind") in ("rain", "sand") else None
+
+    def _weather_now(self, keep: Optional[tuple] = None) -> tuple:
+        """The weather of the copy being made (dllpatch.*_now): as it is, or put back to ``keep``."""
+        from .. import dllpatch
+        if keep is not None:
+            dllpatch.snow_speed_now, dllpatch.snow_pause_now, dllpatch.snow_look_now, dllpatch.weather_shape_now = keep
+        return dllpatch.snow_speed_now, dllpatch.snow_pause_now, dllpatch.snow_look_now, dllpatch.weather_shape_now
+
+    def weather_picture_file(self, name: str) -> str:
+        """Where the picture ``texs/<name>`` of a weather can be read: the editor's own (nothing is written in texs/ just to see it) or
+        somebody's own in texs/."""
+        from .. import dllpatch
+        asset = weatherlooks.asset_of(name) or (name if name.startswith(("vtoy_rayo", "vtoy_tornado")) else "")
+        if asset:
+            return os.path.join(os.path.dirname(os.path.abspath(dllpatch.__file__)), "assets", asset)
+        p = self.fs.find("texs/" + name)
+        if not p:
+            raise ValueError(f"the weather's picture is not there: texs/{name}")
+        return str(p)
 
     def make_snow_texture(self, name: str = "") -> str:
-        """texs/<name> (dllpatch.SNOW_TEXTURE when none): the picture of the flakes the weather copies draw, four in one
-        (vtoy/assets/flakes*.tex, tools/snow), written if it is not there or is an older one; a picture of one's own is only looked for."""
+        """texs/<name> (dllpatch.SNOW_TEXTURE when none): the picture of the flakes, drops or sand the weather copies draw, four in one
+        (vtoy/assets, tools/snow), written if it is not there or is an older one; a picture of one's own is only looked for."""
         from .. import dllpatch
         name = name or dllpatch.SNOW_TEXTURE
-        if name.lower().startswith(self.OWN_SNOW):
-            p = self.fs.find("texs/" + name)
-            if not p:
-                raise ValueError(f"the snow's picture is not there: texs/{name}")
-            return str(p)
+        if weatherlooks.kind_of(name) and not weatherlooks.asset_of(name):
+            return self.weather_picture_file(name)
         dst = os.path.join(self.fs.root, "texs", name)
-        asset = next((v[1] for v in self.SNOW_PICTURES.values() if v[0] == name.lower()), "flakes.tex")
-        with open(os.path.join(os.path.dirname(os.path.abspath(dllpatch.__file__)), "assets", asset), "rb") as f:
+        with open(self.weather_picture_file(name if weatherlooks.asset_of(name) else dllpatch.SNOW_TEXTURE), "rb") as f:
             new = f.read()
         old = b""
         if os.path.isfile(dst):
@@ -3201,9 +3312,10 @@ class NewMapOps:
             self.fs.rescan(); self.fs._tex.clear()
         return dst
 
-    def own_snow_picture(self, src: str, four: bool = False) -> str:
-        """Somebody's own flake: an image file (.png, .jpg, .dds ...) or one of the game's textures (its name), made into the four
-        flakes the game draws, texs/vtoy_copos_mio_<name>.tex.  ``four``: the picture already is four flakes, 2 x 2; otherwise the
+    def own_snow_picture(self, src: str, four: bool = False, kind: str = "snow") -> str:
+        """Somebody's own flake (``kind`` rain: a drop, sand: a cloud of dust or a handful of grains): an image file (.png, .jpg, .dds
+        ...) or one of the game's textures (its name), made into the four flakes the game draws, texs/vtoy_copos_mio_<name>.tex.
+        A drop is seen falling in the picture, its lower end ahead; the dust picture gets grains of its own colour.  ``four``: the picture already is four flakes, 2 x 2; otherwise the
         flake is used in the four, turned.  Without transparency the black (or the white) round it is taken off.  -> its file name."""
         import re
         import unicodedata
@@ -3235,10 +3347,23 @@ class NewMapOps:
         base = Image.new("RGBA", (side, side), tuple(int(v) for v in rgb[a[..., 3] >= 8].mean(0)) + (0,))
         base.paste(im, ((side - im.size[0]) // 2, (side - im.size[1]) // 2))
         q = np.asarray(base, np.uint8)
-        if not four:
+        if kind == "rain" and not four:                    # (the game draws them with the top ahead)
+            q = q[::-1]
+            q = np.vstack([np.hstack([q, q[:, ::-1]])] * 2)
+        elif kind == "sand" and not four:                  # two clouds of it, softened to nothing at their edge; the editor's grains, dyed
+            u = (np.arange(256) + 0.5) / 128 - 1
+            soft = np.clip((1 - np.hypot(*np.meshgrid(u, u))) * 2.2, 0, 1)
+            c = q.copy()
+            c[..., 3] = (c[..., 3] * soft).astype(np.uint8)
+            g = np.asarray(Texture.load(self.weather_picture_file(weatherlooks.PICTURES["sand"]["dust"][0])).decode(), np.float32)[256:].copy()
+            mean = rgb[a[..., 3] >= 8].mean(0)
+            g[..., :3] = np.clip(g[..., :3] / 190.0 * mean, 0, 255)
+            q = np.vstack([np.hstack([c, c[::-1, ::-1]]), g.astype(np.uint8)])
+        elif not four:
             q = np.vstack([np.hstack([q, q[:, ::-1]]), np.hstack([q[::-1], np.rot90(q)])])
         stem = unicodedata.normalize("NFKD", os.path.splitext(os.path.basename(src))[0]).encode("ascii", "ignore").decode().lower()
-        name = self.OWN_SNOW + (re.sub(r"[^a-z0-9]+", "_", stem).strip("_")[:12].strip("_") or "copo") + ".tex"
+        pre = weatherlooks.OWN[kind]
+        name = pre + (re.sub(r"[^a-z0-9]+", "_", stem).strip("_")[:min(12, 27 - len(pre))].strip("_") or "copo") + ".tex"
         dst = os.path.join(self.fs.root, "texs", name)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         Texture.from_rgba(np.ascontiguousarray(q), None, mipmaps=False).save(dst)
@@ -3255,8 +3380,7 @@ class NewMapOps:
             sn = dllpatch.weather_snow(data)
             return (True, not dllpatch.weather_calm(data), dllpatch.shower_sounds(data), dllpatch.shower_volumes(data)) \
                 + tuple(dllpatch.weather_drops_snow(data)) \
-                + ({"splash": dllpatch.weather_splash(data), "speed": sn.get("speed"), "pause": sn.get("pause"),
-                    "texture": sn.get("texture") if sn.get("size") else None, "size": sn.get("size")},)
+                + ({"splash": dllpatch.weather_splash(data), "over": dllpatch.weather_area(data) is not None, **sn, "texture": sn.get("texture") if sn.get("size") else None},)
         except (ValueError, struct.error):
             return None
 
@@ -3266,6 +3390,36 @@ class NewMapOps:
         scene, or written with other capitals, got no rain when the editor wrote the scene's name."""
         name = str(self.scene.map_name).rstrip("\0") if self.scene is not None else ""
         return name or f"nfos\\{self.map_stem()}.opt"
+
+    def rain_area(self) -> Optional[tuple]:
+        """(width, depth, x, y, z) of the rain over this map, None: the game's own, 300 x 300 m round the middle of the world.  The
+        game knows where the floor and the roofs are in that area only: a map made far from the middle (Chalets is 110 to 350 m
+        away) had its rain falling inside the houses."""
+        if self.scene is None:
+            return None
+        pts, starts = [], []
+        for r in self.scene.modules:
+            n = r.clean_name.lower()
+            if n.startswith("mp_") and n != "mp_camerastartposition" and r.parsed is not None:      # (the first view can be kilometres away)
+                try:
+                    p = r.parsed.position if hasattr(r.parsed, "position") else np.asarray(r.parsed.transform, float).reshape(4, 4)[3][:3]
+                    p = np.asarray(p, float)
+                    if np.all(np.isfinite(p)) and np.abs(p).max() < 1e6:
+                        pts.append(p)
+                        if n == "mp_cstartpoint":
+                            starts.append(p)
+                except (AttributeError, TypeError, ValueError):
+                    pass
+        if not pts:
+            return None
+        if starts:                                            # something left far from where one plays does not count
+            a, b = np.min(starts, 0) - 15000.0, np.max(starts, 0) + 15000.0
+            pts = [p for p in pts if np.all((p >= a)[[0, 2]]) and np.all((p <= b)[[0, 2]])]
+        lo, hi = np.min(pts, 0), np.max(pts, 0)
+        if max(np.abs(lo[[0, 2]]).max(), np.abs(hi[[0, 2]]).max()) <= 14000.0:
+            return None
+        w, d = (float(max(20000.0, min(200000.0, hi[k] - lo[k] + 12000.0))) for k in (0, 2))
+        return round(w), round(d), round(float(lo[0] + hi[0]) / 2), round(max(5000.0, float(hi[1]) + 3500.0)), round(float(lo[2] + hi[2]) / 2)
 
     def _apply_weather_other(self, path: str, weather) -> None:
         """Rain on this map in the DM / DMT / CTF copy at ``path`` (made from the game's DLL)."""
@@ -3280,15 +3434,15 @@ class NewMapOps:
         m = dllpatch.weather_rain_map(open(path, "rb").read()) or ""
         if m != key and m != "?":                     # exactly (the game compares byte for byte, case too)
             dllpatch.patch_map_name(path, path, key)
-        keep = (dllpatch.snow_speed_now, dllpatch.snow_pause_now, dllpatch.snow_look_now)
+        keep = self._weather_now()
         if snow and dllpatch.snow_speed_now is None and extra.get("speed"):     # made again (weapons ...): as it was
-            dllpatch.snow_speed_now = tuple(extra["speed"])
-            dllpatch.snow_pause_now = extra.get("pause")
-            dllpatch.snow_look_now = self._snow_look(extra)
+            self._weather_was(extra)
         try:
+            dllpatch.rain_area_now = self.rain_area() if extra.get("over") else None      # (somebody else's rain stays where he put it)
             dllpatch.patch_weather(path, path, not storm, sounds, vols, drops, snow, splash=bool(extra.get("splash", True)))
         finally:
-            dllpatch.snow_speed_now, dllpatch.snow_pause_now, dllpatch.snow_look_now = keep
+            dllpatch.rain_area_now = None
+            self._weather_now(keep)
 
     def rain_right(self, data: bytes, was: str = "") -> bytes:
         """This map's weather copy raining on the map as it is called now: made before the map got its own file name
@@ -3380,9 +3534,9 @@ class NewMapOps:
         made again from the game's ``stock`` one: somebody else's rain, a weapon for all ...  None: it is the game's, or one
         with weapons and weather of this editor's only."""
         import tempfile
-        from .. import dllpatch, freezetag
+        from .. import dllpatch, freezetag, lightning
         try:
-            cur, st = open(src, "rb").read(), open(stock, "rb").read()
+            cur, st = lightning.strip(open(src, "rb").read()), open(stock, "rb").read()
             if b"SceneDeathMatchTeam@@" not in cur or b"SceneDeathMatchTeam@@" not in st:
                 return None
             raw = freezetag.strip(cur) if freezetag.settings(cur) is not None else cur
@@ -3491,7 +3645,71 @@ class NewMapOps:
                 return PREFIX + stem[len(pre):]
         return PREFIX + (stem[3:] if stem.lower().startswith("mp_") else stem)
 
-    def _build_mode_dll(self, src: str, weather=None, frozen=_AS_IT_IS):
+    # ---- lightning that falls (vtoy/lightning.py): the last thing put in a map's copy, and taken out before it is made again
+    def bolt_settings(self, path: str = "") -> Optional[dict]:
+        """The falling lightning of the map's mode DLL (or the DLL ``path``), None: it has none."""
+        from .. import lightning
+        path = path or self.mode_dll_source()
+        try:
+            return lightning.settings(open(path, "rb").read()) if path else None
+        except OSError:
+            return None
+
+    def without_bolts(self, src: str) -> str:
+        """The mode DLL ``src`` without its falling lightning: itself, or a copy of the same name in a temporary folder."""
+        import tempfile
+        from .. import lightning
+        if not src or self.bolt_settings(src) is None:
+            return src
+        d = os.path.join(tempfile.gettempdir(), "vtoy_sin_rayos")
+        os.makedirs(d, exist_ok=True)
+        out = os.path.join(d, os.path.basename(src))
+        with open(src, "rb") as f:
+            data = lightning.strip(f.read())
+        with open(out, "wb") as f:
+            f.write(data)
+        return out
+
+    def _storm_in(self, data: bytes) -> bool:
+        """Does this mode DLL make a storm (thunder, lightning flashes) on this map?"""
+        from .. import dllpatch
+        try:
+            if dllpatch.can_have_bomb_rain(data):
+                return tuple(dllpatch.bomb_rain(data)) == (True, True)
+            w = self._weather_other(data)
+            return bool(w and w[0] and w[1])
+        except (ValueError, struct.error):
+            return False
+
+    def _put_bolts(self, path: str, bolts: Optional[dict]) -> bool:
+        """What falls on the map (lightning when its copy at ``path`` has a storm, a tornado with any weather) put in that copy.  -> done?"""
+        from .. import lightning
+        with open(path, "rb") as f:
+            d = f.read()
+        bolts = lightning.chosen(bolts, bolts["tornado"], self._storm_in(d)) if bolts is not None else None
+        if bolts is None or not lightning.can_have(d):
+            return False
+        lightning.patch(path, path, bolts)
+        lightning.put_files(self.fs.root, bolts)
+        self.fs.rescan()
+        return True
+
+    def _build_mode_dll(self, src: str, weather=None, frozen=_AS_IT_IS, bolts=_AS_IT_IS):
+        """_build_mode_dll_dry, with its falling lightning as it had it, or as ``bolts`` says (lightning.DEFAULTS; None: none)."""
+        if bolts is _AS_IT_IS:
+            bolts = self.bolt_settings(src)
+        name, dst, base = self._build_mode_dll_dry(self.without_bolts(src), weather=weather, frozen=frozen)
+        from .. import freezetag
+        if name == freezetag.STANDARD and bolts is not None and bolts["tornado"]:      # (the mode's own DLL is every map's: this one gets its copy)
+            import shutil
+            name = f"{freezetag.NAME}_{self.map_stem()}.dll"
+            mine = os.path.join(self.export_dir(), name)
+            shutil.copyfile(dst, mine)
+            dst = mine
+        self._put_bolts(dst, bolts)
+        return name, dst, base
+
+    def _build_mode_dll_dry(self, src: str, weather=None, frozen=_AS_IT_IS):
         """This map's copy of a DM / DMT / CTF mode DLL, made again from the game's own DLL, with its weapon groups and
         ``weather`` = (rain, storm, sounds, volumes).  -> (copy's file name, its path, the game DLL's base name)."""
         import re
@@ -3562,7 +3780,15 @@ class NewMapOps:
 
     _KEEP = object()
 
-    def _build_do_dll(self, src: str, zones=_KEEP, rules=_KEEP, weather=_KEEP):
+    def _build_do_dll(self, src: str, bolts=_AS_IT_IS, **what):
+        """_build_do_dll_dry, with its falling lightning as it had it, or as ``bolts`` says (None: none)."""
+        if bolts is _AS_IT_IS:
+            bolts = self.bolt_settings(src)
+        name, dst, base = self._build_do_dll_dry(self.without_bolts(src), **what)
+        self._put_bolts(dst, bolts)
+        return name, dst, base
+
+    def _build_do_dll_dry(self, src: str, zones=_KEEP, rules=_KEEP, weather=_KEEP):
         """This map's copy of the destroy-the-target DLL, always made again from the game's own DLL (so a copy made by
         an older version of the editor, with code in another place, is no trouble), with ``zones`` = (names, all, hud,
         radar) or None, ``rules`` = (seconds, overtime) or None and ``weather`` = (rain, storm, splash) or None; _KEEP = as
@@ -3584,7 +3810,7 @@ class NewMapOps:
                     + tuple(dllpatch.weather_drops_snow(cur))
                 sn = dllpatch.weather_snow(cur)              # the snow's speed and flake, kept as they were
                 if sn.get("size"):
-                    weather = weather + ({"speed": sn.get("speed"), "pause": sn.get("pause"), "texture": sn.get("texture"), "size": sn.get("size")},)
+                    weather = weather + (dict(sn),)
             except Exception:
                 weather = None
         if rules is self._KEEP:
@@ -3619,12 +3845,11 @@ class NewMapOps:
             if (zones and zones[0]) or rain:
                 zones = zones or ([], False, False, False)
                 extra = weather[7] if rain and len(weather) > 7 and isinstance(weather[7], dict) else {}
-                keep = (dllpatch.snow_speed_now, dllpatch.snow_pause_now, dllpatch.snow_look_now)
+                keep = self._weather_now()
                 if dllpatch.snow_speed_now is None and extra.get("speed"):
-                    dllpatch.snow_speed_now = tuple(extra["speed"])
-                    dllpatch.snow_pause_now = extra.get("pause")
-                    dllpatch.snow_look_now = self._snow_look(extra)
+                    self._weather_was(extra)
                 try:
+                    dllpatch.rain_area_now = self.rain_area() if rain else None
                     dllpatch.patch_bomb_zones(tmp, tmp, zones[0], zones[1], zones[2] if len(zones) > 2 else True,
                                               zones[3] if len(zones) > 3 else True, rain=rain,
                                               storm=bool(len(weather) < 2 or weather[1]),
@@ -3632,9 +3857,10 @@ class NewMapOps:
                                               sounds=weather[3] if rain and len(weather) > 3 else None,
                                               volumes=weather[4] if rain and len(weather) > 4 else (100, 100),
                                               drops=weather[5] if rain and len(weather) > 6 else 0,
-                                              snow=bool(rain and len(weather) > 6 and weather[6]))
+                                              snow=int(weather[6]) if rain and len(weather) > 6 else 0)
                 finally:
-                    dllpatch.snow_speed_now, dllpatch.snow_pause_now, dllpatch.snow_look_now = keep
+                    dllpatch.rain_area_now = None
+                    self._weather_now(keep)
             if rules and not (abs(float(rules[0]) - 20.0) < 1e-3 and not rules[1]):
                 dllpatch.patch_bomb_rules(tmp, tmp, float(rules[0]), bool(rules[1]))
             try:                                          # its minimap stays (the radar it loads)

@@ -13,6 +13,8 @@ import struct
 from dataclasses import dataclass
 from typing import List, Optional
 
+from . import weatherlooks as _wl
+
 # strings the stock DLLs compare the map name with, and what each one switches on
 WEATHER_STRINGS = {
     b"nfos\\mp_dm_marb.opt": "rain",
@@ -777,7 +779,7 @@ _BZ_CODE = bytes.fromhex(
     "60e8000000005d81ed0600000031db3b9d280800007d7e85db75058b0424eb3389d8c1e0058d8c05600800008b949d300800"
     "00898d500a00008995540a00008d8d500a0000518b850c080000ff54050083c40489849d800a0000c6841d600a00000285c0"
     "7429c6841d600a00000180b8780100000075188b886401000085c97406807964007508c6841d600a00000043e97affffffe8"
-    "531e000083bd48080000000f842e0100008b74240483be30060000020f851d0100008b854c0800008b4405008b0085c00f84"
+    "5c1e000083bd48080000000f842e0100008b74240483be30060000020f851d0100008b854c0800008b4405008b0085c00f84"
     "09010000ffb0a00000008b8550080000ff54050083c4048b08898da00a00008b4804898da40a00008b4808898da80a0000c7"
     "85b00a0000ffffffffc785b40a0000ffff7f7f31db3b9d280800007d5c80bc1d600a000000754f8b849d800a0000ffb0a000"
     "00008b8550080000ff54050083c4048d8da00a000051508b8554080000ff54050083c408d99db80a00008b85b80a00003b85"
@@ -824,25 +826,26 @@ _BZ_CODE2 = bytes.fromhex(
     "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
     "0000000000000000000000000000000000000000000000000000000000000000000060e8000000005d81ed861b0000ff7424"
     "2451558d8500200000ffd083c40c8b85d40e00008944241c61ffe06089c650b041e84afeffff588b85000e000085c074173b"
-    "8698000000730f89869800000050b044e829feffff5883bd040e0000000f849101000050b053e813feffff58c686e8000000"
-    "00bbb000000083bd000c00000074148d95040c0000e8e0feffff85c07405bbb40000008b041ec7041e0000000085c0741783"
-    "bde809000000740e508b85e8090000ff54050083c40483c30481fbcc00000072d08b85100e00008986800000008b85140e00"
-    "008986840000008b85180e00008986880000008b85b00e000085c0741289868c0000008b85b40e00008986900000008b85c0"
-    "0e000085c07406898694000000c786cc0000000000803fc786d0000000286b6e4e83a6d40000000083bdc40e00000074568b"
-    "85bc0e000085c0744c8b44050005880509003906753f56575189c68dbd241b0000b917000000f3a5595f5e8d85801b000087"
-    "85481b00008985d40e00008d85241b0000890683a5002c00000050b049e8f0fcffff5883bd080e000000745c8d95800e0000"
-    "e850fdffff85c0750b50b06de8cffcffff58eb4250b054e8c4fcffff586a016a018d85200e0000508b85080e0000ff540500"
-    "83c40c85c0750b50b06ee89ffcffff58eb1250b074e894fcffff588b4e1c85c97402890183bd040e000000742183bdd40e00"
-    "000074186a0056558d8500200000ffd083c40c50b046e861fcffff5883bd3809000000744550b043e84ffcffff58c686e800"
-    "000000bbb40000008b041ec7041e0000000085c0741783bde809000000740e508b85e8090000ff54050083c40483c30481fb"
-    "cc00000072d083bde4090000000f84e700000083bde8090000000f84da00000031db89dfc1e70683bc3d000c0000000f84bb"
-    "0000008d943d040c0000e8c5fcffff85c0750e50b077e8cbfbffff58e99d0000008b849eb000000085c00f848e000000508b"
-    "85e8090000ff54050083c4048d843d040c00008985780b00008b843d000c000089857c0b000050b056e886fbffff58680024"
-    "74496a006a008d85780b0000508b85e4090000ff54050083c41089849eb000000050b076e859fbffff5885db752c85c07428"
-    "83bdb80e000000741f807e6c0074196a01508b85b80e0000ff54050083c40850b050e829fbffff584383fb070f8228ffffff"
-    "50b05ae816fbffff5861c331db3b9d280800007d788b849d800a000085c0746a39849da00b0000740bc7849da00b00000000"
-    "000080bc1d600a000001752a83bc9da00b00000075428b8860010000898c9d800b000089849da00b0000c780600100000000"
-    "0000eb2283bc9da00b00000074188b8c9d800b0000898860010000c7849da00b00000000000043eb80c3"
+    "8698000000730f89869800000050b044e829feffff5883bd040e0000000f849a01000050b053e813feffff5883bd040e0000"
+    "027459c686e800000000bbb000000083bd000c00000074148d95040c0000e8d7feffff85c07405bbb40000008b041ec7041e"
+    "0000000085c0741783bde809000000740e508b85e8090000ff54050083c40483c30481fbcc00000072d08b85100e00008986"
+    "800000008b85140e00008986840000008b85180e00008986880000008b85b00e000085c0741289868c0000008b85b40e0000"
+    "8986900000008b85c00e000085c07406898694000000c786cc0000000000803fc786d0000000286b6e4e83a6d40000000083"
+    "bdc40e00000074568b85bc0e000085c0744c8b44050005880509003906753f56575189c68dbd241b0000b917000000f3a559"
+    "5f5e8d85801b00008785481b00008985d40e00008d85241b0000890683a5002f00000050b049e8e7fcffff5883bd080e0000"
+    "00745c8d95800e0000e847fdffff85c0750b50b06de8c6fcffff58eb4250b054e8bbfcffff586a016a018d85200e0000508b"
+    "85080e0000ff54050083c40c85c0750b50b06ee896fcffff58eb1250b074e88bfcffff588b4e1c85c97402890183bd040e00"
+    "0000742183bdd40e00000074186a0056558d8500200000ffd083c40c50b046e858fcffff5883bd3809000000744550b043e8"
+    "46fcffff58c686e800000000bbb40000008b041ec7041e0000000085c0741783bde809000000740e508b85e8090000ff5405"
+    "0083c40483c30481fbcc00000072d083bde4090000000f84e700000083bde8090000000f84da00000031db89dfc1e70683bc"
+    "3d000c0000000f84bb0000008d943d040c0000e8bcfcffff85c0750e50b077e8c2fbffff58e99d0000008b849eb000000085"
+    "c00f848e000000508b85e8090000ff54050083c4048d843d040c00008985780b00008b843d000c000089857c0b000050b056"
+    "e87dfbffff5868002474496a006a008d85780b0000508b85e4090000ff54050083c41089849eb000000050b076e850fbffff"
+    "5885db752c85c0742883bdb80e000000741f807e6c0074196a01508b85b80e0000ff54050083c40850b050e820fbffff5843"
+    "83fb070f8228ffffff50b05ae80dfbffff5861c331db3b9d280800007d788b849d800a000085c0746a39849da00b0000740b"
+    "c7849da00b00000000000080bc1d600a000001752a83bc9da00b00000075428b8860010000898c9d800b000089849da00b00"
+    "00c7806001000000000000eb2283bc9da00b00000074188b8c9d800b0000898860010000c7849da00b00000000000043eb80"
+    "c3"
 )
 
 
@@ -963,6 +966,16 @@ def _drop_section(data: bytearray, name: bytes) -> bool:
     return True
 
 
+def weather_area(data: bytes) -> Optional[tuple]:
+    """(width, depth, x, y, z) of the shower of a weather copy that lies over its map, None: where the game puts it."""
+    try:
+        sec = _section(_PE(bytearray(data)), _W_SEC)
+        a = struct.unpack_from("<5f", data, sec["ro"] + _AREA_AT) if sec else (0.0,)
+        return a if a[0] else None
+    except (ValueError, struct.error):
+        return None
+
+
 def can_have_bomb_rain(data: bytes) -> bool:
     """Is this the destroy-the-target DLL with the places the rain needs (the scene's start and end)?"""
     if _zone_tag(data)[1] == 2:
@@ -1029,6 +1042,9 @@ _RSPR_IMPORT = b"?RemoveRenderObject@@YAXH@Z"                         # the zone
 RAIN_WIDTH = 30000.0                                                  # Marbella's shower (mp_deathMatch)
 RAIN_POS = (0.0, 5000.0, 0.0)
 RAIN_SPEED = (0.0, -1500.0, 0.0)
+rain_area_now = None                         # (width, depth, x, y, z) of the shower of the copy being made, None: the game's.  vtShower knows
+#                                              the heights of the floor and the roofs of that area only: outside it rains under the roofs
+_AREA_AT = 0xED8
 # snow / how many drops (fix_shower, tools/asm/shower.inc): at 0xE00 of the section
 _GT_IMPORT = b"?GetTexture@vtEngine@@SAPAUvtGraph_Texture@@PBD_N1@Z"   # vtKernel: a texture by its name
 RAIN_DROPS = 3000                                                    # vtShower's drops (room for no more)
@@ -1041,6 +1057,7 @@ _SSIZE_AT = 0xEC0
 # the flakes' speed of the copy being made (the weather code builds it): set by the editor round one build
 snow_speed_now: Optional[tuple] = None
 snow_look_now: Optional[tuple] = None    # (its picture's file in texs/, up to 31 letters; the flakes' side in cm) - None: SNOW_TEXTURE, SNOW_FLAKE_SIZE
+weather_shape_now: Optional[tuple] = None   # rain, sand: (how many times longer than wide, 0 - 1 how thick the clouds of dust) - None: (0, 0.5)
 snow_flake_now: bool = True          # False: the snow keeps the game's drop picture (a test)
 weather_log_now: bool = False        # True: the copy writes WEATHER_LOG step by step as it makes the shower (a test)
 WEATHER_LOG = "vtoy_clima.log"
@@ -1054,15 +1071,20 @@ def snow_look() -> tuple:
     name, size = snow_look_now or (SNOW_TEXTURE, SNOW_FLAKE_SIZE)
     if len(name.encode("latin-1")) > 31:
         raise ValueError(f"the name of the snow's picture is too long: {name}")
-    return name, float(max(1.0, min(40.0, size)))
+    return name, float(max(0.5, min(100.0, size)))
 
 
-def _put_drops_snow(blob: bytearray, drops: int, snow: bool, gt_rel: int) -> None:
+def _still(snow) -> bool:
+    """Weather with no storm and no rain sound of its own: the snow, the sandstorm (not the rain with another picture)."""
+    return int(snow or 0) in (_wl.SNOW, _wl.SAND)
+
+
+def _put_drops_snow(blob: bytearray, drops: int, snow: int, gt_rel: int) -> None:
     """Fewer drops (``drops`` < 3000, 0 = the game's) and / or snow for fix_shower (its speed: snow_speed_now or
     SNOW_SPEED: cm per second, y down; x / z = the wind)."""
     d = int(drops or 0)
     struct.pack_into("<I", blob, _WX_AT, 0 if d <= 0 or d >= RAIN_DROPS else max(50, d))
-    struct.pack_into("<I", blob, _WX_AT + 4, 1 if snow else 0)
+    struct.pack_into("<I", blob, _WX_AT + 4, int(snow or 0))
     struct.pack_into("<i", blob, _WX_AT + 8, gt_rel if (snow and snow_flake_now) else 0)
     sp = snow_speed_now or SNOW_SPEED
     struct.pack_into("<3f", blob, _WX_AT + 0x10, *sp)
@@ -1077,13 +1099,13 @@ def _put_drops_snow(blob: bytearray, drops: int, snow: bool, gt_rel: int) -> Non
 
 # The flakes (tools/snow/flakes.c, run before each frame of the shower): a box round the camera always full of them
 SNOW_MANY = (8, 3)                 # times the game's 3000 drops: 8000 flakes at 100 % (some 600 - 900 of them seen)
-SNOW_BOX = (2000.0, 1100.0, 100.0)  # cm: its sides, its height, how much higher than the camera its middle is
+SNOW_BOX = _wl.BOX                 # cm: its sides, its height, how much higher than the camera its middle is
 SNOW_REAL = 2.0                    # the flakes' cm per second for each cm per second of vtShower's own speed (+0x80):
 #                                    about what the game did with it (0.04 s a frame, whatever the frames per second)
-_FLK_AT, _FST_AT = 0x2000, 0x2C00
+_FLK_AT, _FST_AT = 0x2000, 0x2F00
 
 
-def _put_flakes(blob: bytearray, snow: bool) -> None:
+def _put_flakes(blob: bytearray, snow: int) -> None:
     if not snow:
         return
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "flakes.bin"), "rb") as f:
@@ -1091,11 +1113,15 @@ def _put_flakes(blob: bytearray, snow: bool) -> None:
     assert len(c) <= _FST_AT - _FLK_AT
     blob[_FLK_AT:_FLK_AT + len(c)] = c
     w, h, up = SNOW_BOX
-    k = (w, 1 / w, h, 1 / h, up, SNOW_REAL, 0.5, 0.001, 1 / 1024.0, 18.0, 0.1, 6.0, 1 / 220.0 ** 2, 0.5,
-         snow_look()[1] / 2, 0.6, 0.8,                    # half its side: 0.6 - 1.4 x
+    d = _wl.shape(next(k for k, v in _wl.KINDS.items() if v == int(snow)), *(weather_shape_now or (0.0, 0.5)))
+    k = (w, 1 / w, h, 1 / h, up, SNOW_REAL, 0.5, 0.001, 1 / 1024.0, d["sway"], 0.1, d["edge"], 1 / d["near"] ** 2, d["var"],
+         snow_look()[1] / 2, d["smin"], d["svar"],        # half its side: 0.6 - 1.4 x
          0.75, 0.48,                                       # how wide / high the camera may see (the tangent of half)
-         250.0, 2.2, 255.0, 2 / 512.0, 254 / 512.0, 512000.0)
+         250.0, d["spin"], d["alpha"], 2 / 512.0, 254 / 512.0, 512000.0, d["length"], d["bign"], d["bigs"], d["biga"])
     struct.pack_into("<IiIIdfiii%df" % len(k), blob, _FST_AT, 0, 0, 0, 0, 0.0, 0.0, SNOW_MANY[0], SNOW_MANY[1], 0, *k)
+
+
+_LENGTH_AT = _FST_AT + 40 + 4 * 25                         # (K_LEN; K_BIGA three further)
 
 
 _FATTR = b"GetFileAttributesA"     # fix_shower asks for the flake / a map's sound only if its file is there
@@ -1150,7 +1176,8 @@ def weather_log(data: bytes) -> bool:
 
 
 def weather_snow(data: bytes) -> dict:
-    """The snow of a weather copy: {'speed': (x, y, z), 'texture': name} ({} when it does not snow)."""
+    """The snow of a weather copy (the sandstorm; the rain with a picture of its own): {'kind', 'speed': (x, y, z), 'texture': name,
+    'size', 'length', 'dust', 'pause'} ({} when there is none: the game's rain)."""
     try:
         pe = _PE(bytearray(data))
         sec = _section(pe, _W_SEC) or _section(pe, _BZ_SEC)
@@ -1162,12 +1189,19 @@ def weather_snow(data: bytes) -> dict:
     t = data[sec["ro"] + _WX_AT + 0x20:sec["ro"] + _WX_AT + 0x40].split(b"\0")[0].decode("latin-1")
     size = struct.unpack_from("<f", data, sec["ro"] + _SSIZE_AT)[0]
     on, off = struct.unpack_from("<II", data, sec["ro"] + _PAUSE_AT)
-    return {"speed": tuple(round(v, 1) for v in sp), "texture": t, "size": round(size, 2),
+    code = struct.unpack_from("<I", data, sec["ro"] + _WX_AT + 4)[0]
+    more = {}
+    if code != _wl.SNOW:
+        more = {"length": round(struct.unpack_from("<f", data, sec["ro"] + _LENGTH_AT)[0], 2),
+                "dust": round(struct.unpack_from("<f", data, sec["ro"] + _LENGTH_AT + 12)[0], 3)}
+    return {"kind": next((k for k, v in _wl.KINDS.items() if v == code), "snow"), **more,
+            "speed": tuple(round(v, 1) for v in sp), "texture": t, "size": round(size, 2),
             "pause": (on / 1000.0, off / 1000.0) if off else None}
 
 
 def weather_drops_snow(data: bytes) -> tuple:
-    """(drops, snow) of a weather copy (the DO one or another mode's): drops 0 = the game's 3000."""
+    """(drops, snow) of a weather copy (the DO one or another mode's): drops 0 = the game's 3000; snow 0 none, else weatherlooks'
+    SNOW (1), RAIN (2: rain with a picture of its own), SAND (3)."""
     try:
         pe = _PE(bytearray(data))
         sec = _section(pe, _W_SEC) or _section(pe, _BZ_SEC)
@@ -1176,7 +1210,7 @@ def weather_drops_snow(data: bytes) -> tuple:
     if not sec:
         return 0, False
     d, sn = struct.unpack_from("<II", data, sec["ro"] + _WX_AT)
-    return int(d), bool(sn)
+    return int(d), int(sn)
 _IMP_AT = 0x1000                                                      # the new import table, in the section
 
 
@@ -1311,33 +1345,34 @@ def shower_sound_names(data: bytes) -> list:
 _W_SEC = b".vtoyw"
 _W_TAG = b"VTOYW1\0"
 _W_CODE = bytes.fromhex(
-    "e800000000582d05000000598988000a00008b8800080000ff140860e8000000005d81ed2100000085c07405e8b80100008b"
-    "8d000a0000894c241861ffe16083bd400e00000074698885700e00006a0068800000006a046a006a0368000000408d85500e"
-    "0000508b85400e0000ff54050083f8ff743b89c36a026a006a00538b85440e0000ff5405006a008d85740e0000506a018d85"
-    "700e000050538b85480e0000ff540500538b854c0e0000ff54050061c3515256578b85bc0e000085c07453ff54050085c074"
-    "4b8b50448b74240883ec4889e7ac3c2f7502b05c3c6172063c7a77022c20aa84c075ea89e689d18b85bc0e00008b4405002d"
-    "e0730000813883ec08536aff7506893424ffd0505883c448eb128b85780e000085c07408ff742408ff540500405f5e5a59c3"
-    "565783ec4889d689e766b8687166abacaa84c075fac747fc6f67670089e2e864ffffff85c07409c604246ce857ffffff83c4"
-    "485f5ec300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-    "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000060e80000"
-    "00005d81edc4010000ff74242451558d8500200000ffd083c40c8b85d40e00008944241c61ffe06089c650b041e84afeffff"
-    "588b85000e000085c074173b8698000000730f89869800000050b044e829feffff5883bd040e0000000f849101000050b053"
-    "e813feffff58c686e800000000bbb000000083bd000c00000074148d95040c0000e8e0feffff85c07405bbb40000008b041e"
-    "c7041e0000000085c0741783bd0c08000000740e508b850c080000ff54050083c40483c30481fbcc00000072d08b85100e00"
-    "008986800000008b85140e00008986840000008b85180e00008986880000008b85b00e000085c0741289868c0000008b85b4"
-    "0e00008986900000008b85c00e000085c07406898694000000c786cc0000000000803fc786d0000000286b6e4e83a6d40000"
-    "000083bdc40e00000074568b85bc0e000085c0744c8b44050005880509003906753f56575189c68dbd62010000b917000000"
-    "f3a5595f5e8d85be0100008785860100008985d40e00008d8562010000890683a5002c00000050b049e8f0fcffff5883bd08"
-    "0e000000745c8d95800e0000e850fdffff85c0750b50b06de8cffcffff58eb4250b054e8c4fcffff586a016a018d85200e00"
-    "00508b85080e0000ff54050083c40c85c0750b50b06ee89ffcffff58eb1250b074e894fcffff588b4e1c85c97402890183bd"
-    "040e000000742183bdd40e00000074186a0056558d8500200000ffd083c40c50b046e861fcffff5883bd0408000000744550"
-    "b043e84ffcffff58c686e800000000bbb40000008b041ec7041e0000000085c0741783bd0c08000000740e508b850c080000"
-    "ff54050083c40483c30481fbcc00000072d083bd08080000000f84e700000083bd0c080000000f84da00000031db89dfc1e7"
-    "0683bc3d000c0000000f84bb0000008d943d040c0000e8c5fcffff85c0750e50b077e8cbfbffff58e99d0000008b849eb000"
-    "000085c00f848e000000508b850c080000ff54050083c4048d843d040c00008985080a00008b843d000c000089850c0a0000"
-    "50b056e886fbffff5868002474496a006a008d85080a0000508b8508080000ff54050083c41089849eb000000050b076e859"
-    "fbffff5885db752c85c0742883bdb80e000000741f807e6c0074196a01508b85b80e0000ff54050083c40850b050e829fbff"
-    "ff584383fb070f8228ffffff50b05ae816fbffff5861c3"
+    "e800000000582d05000000598988000a00008b90d80e000085d2742c895424088b90dc0e00008954240c8b4c24048b90e00e"
+    "000089118b90e40e00008951048b90e80e00008951088b8800080000ff140860e8000000005d81ed5700000085c07405e8b8"
+    "0100008b8d000a0000894c241861ffe16083bd400e00000074698885700e00006a0068800000006a046a006a036800000040"
+    "8d85500e0000508b85400e0000ff54050083f8ff743b89c36a026a006a00538b85440e0000ff5405006a008d85740e000050"
+    "6a018d85700e000050538b85480e0000ff540500538b854c0e0000ff54050061c3515256578b85bc0e000085c07453ff5405"
+    "0085c0744b8b50448b74240883ec4889e7ac3c2f7502b05c3c6172063c7a77022c20aa84c075ea89e689d18b85bc0e00008b"
+    "4405002de0730000813883ec08536aff7506893424ffd0505883c448eb128b85780e000085c07408ff742408ff540500405f"
+    "5e5a59c3565783ec4889d689e766b8687166abacaa84c075fac747fc6f67670089e2e864ffffff85c07409c604246ce857ff"
+    "ffff83c4485f5ec3000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    "60e8000000005d81edfa010000ff74242451558d8500200000ffd083c40c8b85d40e00008944241c61ffe06089c650b041e8"
+    "4afeffff588b85000e000085c074173b8698000000730f89869800000050b044e829feffff5883bd040e0000000f849a0100"
+    "0050b053e813feffff5883bd040e0000027459c686e800000000bbb000000083bd000c00000074148d95040c0000e8d7feff"
+    "ff85c07405bbb40000008b041ec7041e0000000085c0741783bd0c08000000740e508b850c080000ff54050083c40483c304"
+    "81fbcc00000072d08b85100e00008986800000008b85140e00008986840000008b85180e00008986880000008b85b00e0000"
+    "85c0741289868c0000008b85b40e00008986900000008b85c00e000085c07406898694000000c786cc0000000000803fc786"
+    "d0000000286b6e4e83a6d40000000083bdc40e00000074568b85bc0e000085c0744c8b44050005880509003906753f565751"
+    "89c68dbd98010000b917000000f3a5595f5e8d85f40100008785bc0100008985d40e00008d8598010000890683a5002f0000"
+    "0050b049e8e7fcffff5883bd080e000000745c8d95800e0000e847fdffff85c0750b50b06de8c6fcffff58eb4250b054e8bb"
+    "fcffff586a016a018d85200e0000508b85080e0000ff54050083c40c85c0750b50b06ee896fcffff58eb1250b074e88bfcff"
+    "ff588b4e1c85c97402890183bd040e000000742183bdd40e00000074186a0056558d8500200000ffd083c40c50b046e858fc"
+    "ffff5883bd0408000000744550b043e846fcffff58c686e800000000bbb40000008b041ec7041e0000000085c0741783bd0c"
+    "08000000740e508b850c080000ff54050083c40483c30481fbcc00000072d083bd08080000000f84e700000083bd0c080000"
+    "000f84da00000031db89dfc1e70683bc3d000c0000000f84bb0000008d943d040c0000e8bcfcffff85c0750e50b077e8c2fb"
+    "ffff58e99d0000008b849eb000000085c00f848e000000508b850c080000ff54050083c4048d843d040c00008985080a0000"
+    "8b843d000c000089850c0a000050b056e87dfbffff5868002474496a006a008d85080a0000508b8508080000ff54050083c4"
+    "1089849eb000000050b076e850fbffff5885db752c85c0742883bdb80e000000741f807e6c0074196a01508b85b80e0000ff"
+    "54050083c40850b050e820fbffff584383fb070f8228ffffff50b05ae80dfbffff5861c3"
 )
 
 
@@ -1446,7 +1481,7 @@ def _no_lightning(data: bytearray, pe: "_PE") -> list:
 
 
 def patch_weather(src: str, dst: str, calm: bool = False, sounds=None, volumes=(100, 100), drops: int = 0,
-                  snow: bool = False, splash: bool = True) -> bool:
+                  snow: int = 0, splash: bool = True) -> bool:
     """Copy of a rain-making mode DLL (see above) whose shower is ``calm`` (no lightning, no thunder) and / or loads
     ``sounds`` (7 names or '': the rain, the six thunders) instead of the game's.  A copy patched before gets its
     old code out first; nothing to do: the plain DLL.  -> is the stub there."""
@@ -1474,14 +1509,14 @@ def patch_weather(src: str, dst: str, calm: bool = False, sounds=None, volumes=(
             raise ValueError("this copy was made by an older editor: make it again from the game's DLL")
         pe = _PE(data)
     drops = 0 if not drops or int(drops) >= RAIN_DROPS else int(drops)
-    want = bool(calm) or any(sounds or []) or bool(drops) or bool(snow) or not splash
+    want = bool(calm) or any(sounds or []) or bool(drops) or bool(snow) or not splash or rain_area_now is not None
     if not want:
         _write_dll(dst, data)
         return False
     slot, site = _addshower_site(bytes(data), pe)
     site_va = pe.va_of(site)
     imp_old = struct.unpack_from("<II", data, pe.pe + 24 + 104)
-    nolight = _no_lightning(data, pe) if (calm or snow) else []    # (the game's import table: before the new one)
+    nolight = _no_lightning(data, pe) if (calm or _still(snow)) else []    # (the game's import table: before the new one)
     nospl, nospl_old = (_no_splash(data, pe), b"") if not splash else (-1, b"")
     if nospl > 0:
         nospl_old = bytes(data[nospl:nospl + 6])
@@ -1493,7 +1528,7 @@ def patch_weather(src: str, dst: str, calm: bool = False, sounds=None, volumes=(
     blob = bytearray(_SEC_SIZE)
     blob[:len(_W_CODE)] = _W_CODE
     struct.pack_into("<i", blob, 0x800, slot - base_va)
-    struct.pack_into("<I", blob, 0x804, 1 if (calm or snow) else 0)
+    struct.pack_into("<I", blob, 0x804, 1 if (calm or _still(snow)) else 0)
     funcs = _SOUND_IMPORTS + (_PLAY_IMPORT, _PACK_IMPORT) + ((_GT_IMPORT,) if snow else ())
     slots = _imports_with(data, pe, sec, blob, funcs, _log_extra())
     _put_log(blob, slots, base_va)
@@ -1502,6 +1537,8 @@ def patch_weather(src: str, dst: str, calm: bool = False, sounds=None, volumes=(
     struct.pack_into("<i", blob, 0x80c, slots[_SOUND_IMPORTS[1]] - base_va)
     _put_sounds(blob, sounds, volumes)
     _put_drops_snow(blob, drops, snow, (slots[_GT_IMPORT] - base_va) if snow else 0)
+    if rain_area_now is not None:
+        struct.pack_into("<5f", blob, _AREA_AT, *rain_area_now)
     blob[0xF00:0xF00 + len(_W_TAG)] = _W_TAG
     blob[_NOLIGHT_AT] = len(nolight)
     for k, o_ in enumerate(nolight):
@@ -1519,7 +1556,7 @@ def patch_weather(src: str, dst: str, calm: bool = False, sounds=None, volumes=(
 
 def patch_bomb_zones(src: str, dst: str, names, all_sites: bool = False, hud: bool = True, radar: bool = True,
                      rain: bool = False, storm: bool = True, splash: bool = False, sounds=None, volumes=(100, 100),
-                     drops: int = 0, snow: bool = False) -> tuple:
+                     drops: int = 0, snow: int = 0) -> tuple:
     """Copy of the DO mode DLL that also counts the bomb zones ``names`` (besides "bombZone", up to MAX_EXTRA_ZONES).
     ``all_sites`` False: the round ends (attackers win) when ANY zone is destroyed (like the game with one zone);
     True: only when "bombZone" and every one of ``names`` that is in the scene are destroyed - until then the round goes
@@ -1691,9 +1728,10 @@ def patch_bomb_zones(src: str, dst: str, names, all_sites: bool = False, hud: bo
         put(0x1e8, slots[_SOUND_IMPORTS[1]] - base_va)
         _put_sounds(blob, sounds, volumes)
         _put_drops_snow(blob, drops, snow, (slots[_GT_IMPORT] - base_va) if snow else 0)
-        put(0x138, 0 if (storm and not snow) else 1)
-        struct.pack_into("<f", blob, 0x800 + 0x134, RAIN_WIDTH)
-        struct.pack_into("<3f", blob, 0x800 + 0x140, *RAIN_POS)
+        put(0x138, 0 if (storm and not _still(snow)) else 1)
+        area = rain_area_now or (RAIN_WIDTH, RAIN_WIDTH, *RAIN_POS)
+        struct.pack_into("<f", blob, 0x800 + 0x134, max(area[:2]))
+        struct.pack_into("<3f", blob, 0x800 + 0x140, *area[2:])
         struct.pack_into("<3f", blob, 0x800 + 0x150, *RAIN_SPEED)
         if splash:
             put(0x160, 1)
@@ -2342,9 +2380,15 @@ _ICE_ONLY = (b"?AddActor@@YAHPAVCObject@@AAVCString@@AAUvtMatrix@@@Z", b"?ActorS
              b"?ActorSetMotionTime@@YAXHM@Z", b"?Play3DSound@@YAXHABUvtVector@@_N@Z")
 
 
+# (the lightning's, vtoy/lightning.py: only a player's PC draws it and plays it)
+_BOLT_ONLY = (b"?AddSprite3D@@YAHAAVCString@@AAUvtVector@@MM@Z", b"?Play3DSound@@YAXHABUvtVector@@_N@Z", b"?ActorSetPosition@@YAXHAAUvtVector@@@Z",
+              b"?GetHeightMapCollision@@YA_NABUvtVector@@0AAU1@@Z", b"?CheckCollisions@@YA_NHHAAUvtVector@@ABU1@MAAPAVCObject@@@Z", b"?GetFps@@YAHXZ",
+              b"?SetSoundPosition@@YAXHABUvtVector@@@Z", b"?SetSoundVolume@@YAXHM@Z", b"?StopSound@@YAXI@Z", b"?SoundIsPlaying@@YA_NH@Z")
+
+
 def _server_safe(d: bytearray) -> bytearray:
-    """Every section of the editor's (weather, Freeze Tag) made safe for the server: see _server_safe_section."""
-    for name in (_W_SEC, _BZ_SEC, b".vtoyf"):
+    """Every section of the editor's (weather, Freeze Tag, lightning) made safe for the server: see _server_safe_section."""
+    for name in (_W_SEC, _BZ_SEC, b".vtoyf", b".vtoyl"):
         d = _server_safe_section(d, name)
     return d
 
@@ -2363,7 +2407,9 @@ def _server_safe_section(d: bytearray, which: bytes) -> bytearray:
         return d
     slots = {name.encode("latin-1"): va for va, name in _iat_names(bytes(d), pe).items()}
     lo, hi = sec["ro"], sec["ro"] + sec["rs"]
-    # the engine's names the DLL had before (outside the section): one of them stands in
+    # the engine's names the DLL had before (outside every section of the editor's: two of them can ask for the same one,
+    # and then neither was taken off): one of them stands in
+    ours = [(s_["ro"], s_["ro"] + s_["rs"]) for s_ in pe.secs if s_["name"] in (_W_SEC, _BZ_SEC, b".vtoyf", b".vtoyl")]
     opt = pe.pe + 24
     magic = struct.unpack_from("<H", d, opt)[0]
     ddir = opt + (96 if magic == 0x10B else 112)
@@ -2376,7 +2422,7 @@ def _server_safe_section(d: bytearray, which: bytes) -> bytearray:
         no = _rva_to_off(pe, nm)
         lib = bytes(d[no:d.index(0, no)]).split(b".")[0].lower()
         lt = _rva_to_off(pe, oft or ft)
-        if lib == SERVER_IMPORT.lower() and lt is not None and not (lo <= lt < hi):
+        if lib == SERVER_IMPORT.lower() and lt is not None and not any(a <= lt < b for a, b in ours):
             k = 0
             while True:
                 e = struct.unpack_from("<I", d, lt + 4 * k)[0]
@@ -2392,11 +2438,12 @@ def _server_safe_section(d: bytearray, which: bytes) -> bytearray:
         return d
     stand_in = min(own, key=len)
     base_va = pe.base + sec["va"]
-    for f in _CLIENT_ONLY + (_ICE_ONLY if which == b".vtoyf" else ()):
+    for f in _CLIENT_ONLY + (_ICE_ONLY if which == b".vtoyf" else _BOLT_ONLY if which == b".vtoyl" else ()):
         if f not in slots or f in own:
             continue
         rel = slots[f] - base_va
-        for at in list(range(0x800, 0xA00, 4)) + list(range(0xE00, 0xE40, 4)) + list(range(0xEB8, 0xEC0, 4)) if which != b".vtoyf" \
+        for at in list(range(0x9000, 0x9094, 4) if sec["rs"] > 0x9000 else range(0x7000, 0x7090, 4) if sec["rs"] > 0x7000 else range(0x5000, 0x504C, 4)) if which == b".vtoyl" else \
+                list(range(0x800, 0xA00, 4)) + list(range(0xE00, 0xE40, 4)) + list(range(0xEB8, 0xEC0, 4)) if which != b".vtoyf" \
                 else list(range(0x2000, 0x2060, 4)) + list(range(0x3000, 0x3080, 4)) + list(range(0x4000, 0x40A0, 4)) + list(range(0x7000, 0x70E4, 4)):      # the stub's slots of it: empty
             if struct.unpack_from("<i", d, lo + at)[0] == rel:
                 struct.pack_into("<i", d, lo + at, 0)

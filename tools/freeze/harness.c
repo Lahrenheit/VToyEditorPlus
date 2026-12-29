@@ -43,10 +43,10 @@ int __attribute__((stdcall)) find(const char*n){ if(texless&&n[0]=='T') return -
 u32 __attribute__((stdcall)) tick(void){ return now; }
 void __attribute__((stdcall)) enter(void*c){ if(c!=srv+0x360) fails++; crit++; }
 void __attribute__((stdcall)) leave(void*c){ crit--; }
-static u8 S[0x1a000] __attribute__((aligned(4096))); static int nstd, stdmode; static char stdname[300];      /* mp_FreezeTag.dll, beside a map's own copy */
-int __attribute__((stdcall)) filename(void*m,char*t,int n){ static const char a[]="C:\\Juego\\comun\\bin\\release\\mp_FreezeTag_mp_cont_x.dll"; if(m!=(void*)(B-0x12000)||n!=260) fails++; memcpy(t,a,sizeof a); return sizeof a-1; }
-void* __attribute__((stdcall)) loaddll(const char*t){ int i=0; do stdname[i]=t[i]; while(t[i++]); if(!stdmode) return 0; nstd++; return stdmode==3?B-0x12000:S; }
-int __attribute__((stdcall)) freedll(void*m){ if(m!=(stdmode==3?B-0x12000:S)) fails++; nstd--; return 1; }
+static u8 S[0x1a000] __attribute__((aligned(4096))); static int nstd, stdmode, ownrva=0x12000; static char stdname[300];      /* mp_FreezeTag.dll, beside a map's own copy */
+int __attribute__((stdcall)) filename(void*m,char*t,int n){ static const char a[]="C:\\Juego\\comun\\bin\\release\\mp_FreezeTag_mp_cont_x.dll"; if(m!=(void*)(B-ownrva)||n!=260) fails++; memcpy(t,a,sizeof a); return sizeof a-1; }
+void* __attribute__((stdcall)) loaddll(const char*t){ int i=0; do stdname[i]=t[i]; while(t[i++]); if(!stdmode) return 0; nstd++; return stdmode==3?B-ownrva:S; }
+int __attribute__((stdcall)) freedll(void*m){ if(m!=(stdmode==3?B-ownrva:S)) fails++; nstd--; return 1; }
 static void stand(int i){ obj[i][0x544]=1; *(float*)(obj[i]+0x1b4)=100; col[i]=1; hull[i]|=1; }
 void TH go(void*s,int id){ int k=*(int*)(srv+0x8e4); rtype=srv[0xa76]; memcpy(rpos,sp[k]+0x2c,12); resp[nresp++&7]=id; stand(id); memcpy(where[id],rpos,12); }
 void TH all(void*s){ nall++; for(int i=0;i<4;i++) stand(i); }
@@ -299,10 +299,10 @@ void _start(void){
   setup(0,1); p->shielded=1; at(1,0,0,100); at(0,0,0,0); obj[0][0x51e]=1; play(500); shot(1,2,500); play(5600); CHECK(nresp==1,"a map that lets him");
   setup(0,1); p->together=0; at(1,0,0,100); at(0,0,0,0); play(500); obj[0][0x51e]=1; shot(1,2,500); play(2000); CHECK(p->s[1].frozen&&p->s[1].thaw==0,"protected: nothing"); obj[0][0x51e]=0;
   /* the bots' window: version 7's places, in ours and in mp_FreezeTag.dll when the map has its own copy */
-  for(int m=0;m<4;m++) { u8*w=B+0x4000,*z=S+0x16000; memset(S,0,sizeof S); *(u32*)(S+0x3c)=0x80; *(u32*)(S+0xd0)=0x1a000; memcpy(S+0x18fe0,"VTOY-FREEZE4",12); *(u32*)(S+0x18fec)=m==2?11:0xc07; nstd=0; stdmode=m;
-    setup(0,1); if(m) p->rva=0x12000; at(2,2000,50,30); at(3,9000,50,30); play(200); shot(2,0,200); play(400);
+  for(int m=0;m<5;m++) { ownrva=m==4?0x15000:0x12000; u8*w=B+0x4000,*z=S+0x16000; memset(S,0,sizeof S); *(u32*)(S+0x3c)=0x80; *(u32*)(S+0xd0)=0x1a000; memcpy(S+0x18fe0,"VTOY-FREEZE4",12); *(u32*)(S+0x18fec)=m==2?11:0xc07; nstd=0; stdmode=m==4?1:m;      /* 4: a map with weather too, its section comes first */
+    setup(0,1); if(m) p->rva=ownrva; at(2,2000,50,30); at(3,9000,50,30); play(200); shot(2,0,200); play(400);
     CHECK(*(u32*)(w+0x17c)&&now-*(u32*)(w+0x17c)<200&&*(u32*)(w+0x180)==0,"the bots: it is being played"); CHECK(w[0x370+64*2+1]==1&&w[0x370+64*3+1]==0&&w[0x370+64*2]==1,"the bots: who is in the ice");
     CHECK(((float*)(w+0x370+64*2+0x10))[0]==2000&&((float*)(w+0x370+64*2+0x10))[1]==50&&((float*)(w+0x370+64*2+0x10))[2]==30,"the bots: where"); at(3,2100,50,30); play(1000); CHECK(*(u32*)(w+0x370+64*2+8)>=800,"the bots: how far his thaw is");
-    CHECK(nstd==(m==1),"mp_FreezeTag.dll is kept only when it is another one, new enough"); if(m==1) { CHECK(same(stdname,"C:\\Juego\\comun\\bin\\release\\mp_FreezeTag.dll"),"looked for beside ours"); for(int i=0x17c;i<0x370+64*33;i++) if((i<0x184||i>=0x370)&&z[i]!=w[i]) { CHECK(0,"the same in both"); break; } }
+    CHECK(nstd==(m==1||m==4),"mp_FreezeTag.dll is kept only when it is another one, new enough"); if(m==1||m==4) { CHECK(same(stdname,"C:\\Juego\\comun\\bin\\release\\mp_FreezeTag.dll"),"looked for beside ours"); for(int i=0x17c;i<0x370+64*33;i++) if((i<0x184||i>=0x370)&&z[i]!=w[i]) { CHECK(0,"the same in both"); break; } }
     else CHECK(!*(u32*)(z+0x17c),"nothing written in it"); { typedef void TH D(void*); ((D*)(B+8))((void*)sc); } CHECK(!*(u32*)(w+0x17c)&&!*(u32*)(z+0x17c)&&!nstd,"the bots: it is over"); }
   puts_(fails?"FAILED":"all ok"); __asm__ volatile("int $0x80"::"a"(1),"b"(fails)); for(;;); }

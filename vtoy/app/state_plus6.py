@@ -236,8 +236,8 @@ class PlusOps6:
                 f"{float(bspimport.KILL_DROP if drop is None else drop) / 100:.0f} m under each")
 
     def bsp_ladder_steps(self, path: str, plan=None, undo: bool = True) -> str:
-        """The game has no ladders: each ladder of the CS map becomes an invisible stair in front of it (collision boxes
-        and their floors; nothing drawn), from the floor at its foot up to its top."""
+        """The game has no ladders: each ladder of the CS map becomes an invisible stair in front of it (floors of the height
+        map; nothing drawn, nothing in the way of who walks past it), from the floor at its foot up to its top."""
         from .. import bspimport, hmcopy, lightmap, regioncopy
         if self.opt is None or self.opt.old_format:
             return ""
@@ -247,7 +247,7 @@ class PlusOps6:
             return ""
         pl = plan if plan is not None else lightmap.find_plan(b, self.opt)
         world = self.walk_world()
-        boxes, faces, made = [], [], 0
+        faces, made, tight = [], 0, 0
         for lo, hi in vols:
             q = pl.point(np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]))
             mn, mx = q.min(0), q.max(0)
@@ -281,23 +281,39 @@ class PlusOps6:
             top = float(ty) if ty is not None and ty > bottom + 100.0 and abs(ty - mx[1]) < 120.0 else float(mx[1])
             if top - bottom < 60.0:
                 continue
-            bx, fc = bspimport.ladder_stair(mn, mx, side, axis, bottom, top)
-            boxes += bx
-            faces += fc
+            depth = None
+            for t in [top] + [y for y in bspimport.ladder_tops(world, mn, mx, side, axis, bottom) if abs(y - top) > 10.0]:
+                depth = bspimport.ladder_depth(world, mn, mx, side, axis, bottom, t)
+                if depth is not None:
+                    top = t
+                    break
+            if depth is None:
+                tight += 1
+            _bx, fc = bspimport.ladder_stair(mn, mx, side, axis, bottom, top, depth=depth or bspimport.LADDER_DEPTH)
+            faces += fc                                      # floors only: one still walks past or under the ladder
             made += 1
+            while depth is not None and mx[1] - top > 150.0:     # it goes on past that floor, to the next one or the roof
+                bottom, depth = top, None
+                for t in bspimport.ladder_tops(world, mn, mx, side, axis, bottom):
+                    depth = bspimport.ladder_depth(world, mn, mx, side, axis, bottom, t)
+                    if depth is not None:
+                        top = t
+                        faces += bspimport.ladder_stair(mn, mx, side, axis, bottom, top, depth=depth)[1]
+                        break
         if not made:
             return ""
         if undo:
             self.push_undo(True, "ladders as stairs")
         self._walk_key = None
-        regioncopy.add_boxes(self.opt, [(c, h, None) for c, h in boxes])
         try:
             hm = self.heightmap_edit()
             hmcopy.add_faces(hm, [hmcopy.make_face(pts, n) for pts, n in faces])
-        except ValueError:
-            pass
+        except ValueError:                                   # no height map to put them in: boxes then
+            regioncopy.add_boxes(self.opt, [((p.min(0) + p.max(0)) / 2 - [0, 5.0, 0], (p.max(0) - p.min(0)) / 2 + [0, 5.0, 0], None)
+                                            for p, _n in faces])
         self.dirty_map = True
-        return f"{made} ladders of CS as invisible stairs ({len(boxes)} steps; the game has no ladders)"
+        return (f"{made} ladders of CS as invisible stairs ({len(faces)} steps; the game has no ladders)"
+                + (f", {tight} with little room: try them walking" if tight else ""))
 
     # ================================================================================== minimap (DO)
     def minimap_status(self) -> dict:

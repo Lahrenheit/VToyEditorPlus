@@ -509,6 +509,39 @@ class GLRenderer:
         gl.glDepthMask(gl.GL_TRUE)
         gl.glDisable(gl.GL_BLEND)
 
+    def draw_quads(self, tex: int, quads, add: bool = False, on_top: bool = False) -> None:
+        """Quads (n, 4 corners, 9: place in display space, u, v, colour with its alpha), laid over or added to what there is."""
+        if not tex or not len(quads) or getattr(self, "_view", None) is None:
+            return
+        if getattr(self, "quad_prog", None) is None:
+            self.quad_prog = make_program("quads.vert", "quads.frag")
+            self.quad_buf = gl.glGenVertexArrays(1), gl.glGenBuffers(1)
+        v = np.ascontiguousarray(np.asarray(quads, np.float32)[:, [0, 1, 2, 2, 1, 3]].reshape(-1, 9))
+        p = self.quad_prog
+        gl.glUseProgram(p)
+        gl.glUniformMatrix4fv(self._u(p, "view"), 1, gl.GL_TRUE, self._view.astype(np.float32))
+        gl.glUniformMatrix4fv(self._u(p, "projection"), 1, gl.GL_TRUE, self._proj.astype(np.float32))
+        gl.glUniform1i(self._u(p, "uTexture0"), 0)
+        gl.glActiveTexture(gl.GL_TEXTURE0)
+        gl.glBindTexture(gl.GL_TEXTURE_2D, tex)
+        (gl.glDisable if on_top else gl.glEnable)(gl.GL_DEPTH_TEST)
+        gl.glDepthMask(gl.GL_FALSE)
+        gl.glEnable(gl.GL_BLEND)
+        gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE if add else gl.GL_ONE_MINUS_SRC_ALPHA)
+        gl.glDisable(gl.GL_CULL_FACE)
+        gl.glBindVertexArray(self.quad_buf[0])
+        gl.glBindBuffer(gl.GL_ARRAY_BUFFER, self.quad_buf[1])
+        gl.glBufferData(gl.GL_ARRAY_BUFFER, v.nbytes, v, gl.GL_DYNAMIC_DRAW)
+        for k, (n, at) in enumerate(((3, 0), (2, 12), (4, 20))):
+            gl.glEnableVertexAttribArray(k)
+            gl.glVertexAttribPointer(k, n, gl.GL_FLOAT, False, 36, ctypes.c_void_p(at))
+        gl.glDrawArrays(gl.GL_TRIANGLES, 0, len(v))
+        gl.glBindVertexArray(0)
+        gl.glDepthMask(gl.GL_TRUE)
+        gl.glEnable(gl.GL_DEPTH_TEST)
+        gl.glDisable(gl.GL_BLEND)
+        gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+
     def draw_lines(self, segments, color, depth_test=False):
         """segments: iterable of (a, b) display-space points; drawn as GL_LINES."""
         if isinstance(segments, np.ndarray):

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import glob
+import json
 import os
 import sys
 
@@ -15,6 +16,11 @@ SHOW = {"imgui", "ui"}            # modules whose calls display text
 FUNCS = {"wrapped", "tr", "log", "toast", "set_tooltip", "_header", "SystemExit", "exit", "add_argument", "askopenfilename", "askdirectory", "add_text"}
 FILES = ["vtoy/app/*.py", "vtoy/gamemode.py", "vtoy/convert.py", "vtoy/importer.py", "vtoy/crop.py", "vtoy/dllpatch.py"]
 SKIP = ("--", "%Y", "*.", "python", "VToyEditor log", "__", "[_", ".wav", "glfw.", "could not create an OpenGL", " | python ")
+
+
+# internal names, texts that are the same in every language, and those of the sheet that goes in a map's zip (always in Spanish)
+with open(os.path.join(ROOT, "tools", "not_translated.json"), encoding="utf-8") as _f:
+    LEAVE = set(json.load(_f))
 
 
 def template(node: ast.JoinedStr) -> str:
@@ -85,7 +91,7 @@ def extract() -> list:
                     s = s.split("##")[0]
                     if keep(s):
                         keys.setdefault(s, os.path.basename(path))
-    return sorted(keys)
+    return sorted(k for k in keys if k not in LEAVE)
 
 
 if __name__ == "__main__":

@@ -66,5 +66,6 @@ typedef struct {
 /* What the bots (BOTS.DLL of TOL Revival) read, in the copy loaded as mp_FreezeTag.dll: the numbers of version 7 of this mode where
    they were in it, kept apart from ours so that ours can change.  +0x17c last, +0x180 over, +0x370 the slots, of 64 bytes. */
 #define VIEW 0x4000
+#define BOTS_AT 0x12000                                   /* where the section of mp_FreezeTag.dll is: BOTS.DLL has it written in */
 #define VIEW_SLOT 64
 _Static_assert(__builtin_offsetof(Slot,saver)==VIEW_SLOT,"the first 64 bytes of a slot are the bots'");

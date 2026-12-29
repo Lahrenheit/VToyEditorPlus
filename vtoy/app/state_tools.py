@@ -1232,6 +1232,79 @@ class ToolOps:
             out[r.clean_name] = out.get(r.clean_name, 0) + 1
         return out
 
+    WALL = "paredt"                                          # nfos/ParedT.nfo: the game's invisible wall (an mp_Cosa or an mp_Door, or a RenderNFO)
+
+    def _wall_modules(self, scene) -> list:
+        """The modules of a scene that draw ParedT.nfo, whatever their kind."""
+        return [r for r in scene.modules
+                if os.path.splitext(str(getattr(r.parsed, "model_name", "") or "").rstrip("\0").replace("\\", "/").split("/")[-1])[0].lower() == self.WALL]
+
+    def scene_from(self, source: str):
+        """A scene of the game folder by its name, or any .scn file by its path."""
+        if os.path.isabs(source):
+            from ..modules import parse_modules
+            from ..scn import Scene
+            s = Scene.load(source)
+            parse_modules(s)
+            return s
+        return self.fs.scene(source)
+
+    def maps_with_walls(self) -> dict:
+        """{scene file: how many ParedT.nfo} of the game folder's scenes that have some, as they are on disk (read again only when they change)."""
+        kept, out = self.__dict__.setdefault("_wall_maps", {}), {}
+        for n in self.scene_names():
+            p = self.fs.find("scns/" + n)
+            try:
+                key = (p, os.path.getmtime(p), os.path.getsize(p))
+                if kept.get(n, (None,))[0] != key:
+                    kept[n] = (key, len(self._wall_modules(self.fs.scene(n))))
+                if kept[n][1]:
+                    out[n] = kept[n][1]
+            except Exception:                            # (one that cannot be read)
+                continue
+        return out
+
+    def walls_of(self, source: str) -> tuple:
+        """(how many ParedT.nfo ``source`` has, how many of them the open map has already, how many the open map has)."""
+        here = [np.asarray(r.parsed.transform, np.float64) for r in self._wall_modules(self.scene)]
+        src = self._wall_modules(self.scene_from(source))
+        return len(src), sum(any(np.abs(np.asarray(r.parsed.transform, np.float64) - t).max() < 1.0 for t in here) for r in src), len(here)
+
+    def import_walls(self, source: str, instead: bool = False) -> str:
+        """The ParedT.nfo of another map (a scene of the game folder or a .scn file) into the open one: where they stand there, with their
+        size, their turn and their kind of module.  One that is here already is not repeated.  ``instead``: the ones here go first."""
+        from .. import gamemode
+        src = self._wall_modules(self.scene_from(source))
+        name = os.path.basename(source)
+        if not src:
+            raise ValueError(f"{name} has no ParedT.nfo saved in it")
+        mine = self._wall_modules(self.scene)
+        self.push_undo(False, "walls from another map")
+        if instead:
+            gone = {id(r) for r in mine}
+            self.scene.modules[:] = [r for r in self.scene.modules if id(r) not in gone]
+            if self.selection is not None and id(getattr(self.selection, "ref", None)) in gone:
+                self.selection = None
+        here = [] if instead else [np.asarray(r.parsed.transform, np.float64) for r in mine]
+        added = 0
+        for rec in src:
+            t = np.asarray(rec.parsed.transform, np.float64)
+            if any(np.abs(t - q).max() < 1.0 for q in here):
+                continue
+            r = copy.deepcopy(rec)
+            r.object_name = VStr((gamemode.unique_name(self.scene, str(r.object_name).rstrip("\0")) + "\0").encode("cp1252"))
+            self.scene.modules.append(r)
+            added += 1
+        self.dirty_scene = self.needs_rebake = True
+        msg = f"{added} ParedT.nfo imported from {name}"
+        if len(src) > added:
+            msg += f" ({len(src) - added} were already here)"
+        if instead and mine:
+            msg += f"; {len(mine)} of this map taken out"
+        if self.fs.find(str(src[0].parsed.model_name).rstrip("\0")) is None:
+            msg += "; WARNING: nfos/ParedT.nfo is not in this game folder"
+        return msg + " - save the scene"
+
     def copy_modules_from_scene(self, other: str, kinds=None, only_missing: bool = True) -> str:
         """The modules of another scene (``kinds``: their kinds, e.g. ["mp_CCar"]; None: all) into this one, where they are
         there: the parked cars of mp_b_garaje into a map made from it. ``only_missing``: one that already stands here (same

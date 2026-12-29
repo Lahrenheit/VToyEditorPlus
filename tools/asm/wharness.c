@@ -12,8 +12,11 @@ static int seq(const char*a,const char*b){while(*a&&*a==*b){a++;b++;}return *a==
 #define CHECK(c,msg) do{ if(!(c)){ puts_(msg); fails++; } }while(0)
 static unsigned char shw[0x100]; static int showers, bad, nrel, nload; static char lastname[64];
 static u32 vt_on; static int hidden, nplay; static u32 played, playloop;
+static int area; static float asked_w, asked_d, asked_at[3];
 static u32 ret_shower=1; static u32 texslot; static int ngt; static char gtname[64];
 u32 __attribute__((cdecl)) f_show(u32 obj,float*pos,float w,float d,float*sp){ showers++;
+  asked_w=w; asked_d=d; for(int i=0;i<3;i++) asked_at[i]=pos[i];
+  if(area) { if(obj!=0x1234||sp[1]!=-1500.0f) bad++; } else
   if(obj!=0x1234||pos[1]!=5000.0f||w!=30000.0f||d!=30000.0f||sp[1]!=-1500.0f) bad++;
   for(int i=0;i<0x100;i++) shw[i]=0x5a;
   *(u32*)(shw+0x98)=3000; texslot=0x5a5a5a5a; *(u32*)(shw+0x1c)=(u32)&texslot;     /* vtShower: 3000 drops, its picture */
@@ -116,9 +119,9 @@ void _start(void){
     CHECK(npk==3&&ngt==0&&nload==0&&esp_after==esp_before&&regs_ok,"files: not in demo.vpk, not loaded");
     { u32*vt=(u32*)(K+0x1000+0x73e0+0x90588); for(int k=0;k<23;k++) vt[k]=0x100+k; vt[9]=(u32)f_render; vt_on=(u32)vt;
       caller(); CHECK(*(u32*)shw==(u32)vt,"snow without a clock: its own table");
-      sec[0x2000]=0xb8; *(u32*)(sec+0x2001)=(u32)f_flakes; sec[0x2005]=0xff; sec[0x2006]=0xe0; P(0x2c00,7);    /* flakes.c has its own test */
+      sec[0x2000]=0xb8; *(u32*)(sec+0x2001)=(u32)f_flakes; sec[0x2005]=0xff; sec[0x2006]=0xe0; P(0x2f00,7);    /* flakes.c has its own test */
       P(0xec4,(u32)&slot_tick-(u32)sec); caller();
-      CHECK(*(u32*)shw!=(u32)vt&&(*(u32**)shw)[0]==0x100&&(*(u32**)shw)[22]==0x116&&vt[9]==(u32)f_render&&*(u32*)(sec+0x2c00)==0&&nfl==1&&fl_args[0]==(u32)sec&&fl_args[1]==(u32)shw&&fl_args[2]==0&&esp_after==esp_before&&regs_ok,"snow: a table of its own, a new shower");
+      CHECK(*(u32*)shw!=(u32)vt&&(*(u32**)shw)[0]==0x100&&(*(u32**)shw)[22]==0x116&&vt[9]==(u32)f_render&&*(u32*)(sec+0x2f00)==0&&nfl==1&&fl_args[0]==(u32)sec&&fl_args[1]==(u32)shw&&fl_args[2]==0&&esp_after==esp_before&&regs_ok,"snow: a table of its own, a new shower");
       rend(); CHECK(nfl==2&&fl_args[0]==(u32)sec&&fl_args[1]==(u32)shw&&fl_args[2]==4&&nrend==1&&rend_this==(u32)shw&&rend_arg==42,"snow: the flakes moved, then its Render");
       *(u32*)(K+0x1000+0x73e0+1)=(u32)packobj; vt_on=(u32)vt+4; caller(); CHECK(*(u32*)shw==(u32)vt+4,"another class' table: left alone"); vt_on=0; P(0xec4,0); }
     K[0x1000]=0x90; npk=0; nload=0; caller(); CHECK(npk==0&&nload==0&&esp_after==esp_before&&regs_ok,"files: another vtKernel, not loaded");
@@ -134,8 +137,15 @@ void _start(void){
     P(0xeb0,0); P(0xeb4,0); *(u32*)(sec+0xec0)=0; caller();
     CHECK(*(u32*)(shw+0x8c)==0x5a5a5a5a&&*(u32*)(shw+0x94)==0x5a5a5a5a,"no colours / size: the rain's stay");
     for(int o=0xc00;o<0xc40;o++) sec[o]=0; }
-  P(0xe78,0);
-  P(0xe04,0);
+  { float a[5]={36100,28600,-23187,5200,-477}; int k; for(k=0;k<5;k++) *(float*)(sec+0xed8+4*k)=a[k]; area=1; caller();
+    CHECK(asked_w==36100&&asked_d==28600&&asked_at[0]==-23187&&asked_at[1]==5200&&asked_at[2]==-477&&esp_after==esp_before&&regs_ok,"the rain over a map far from the middle");
+    for(k=0;k<5;k++) *(u32*)(sec+0xed8+4*k)=0; area=0; pos[0]=0; pos[1]=5000; pos[2]=0; }
+  P(0xe78,0); P(0xe04,2); P(0x804,0); P(0xec8,0);
+  nrel=nload=0; ngt=0; texslot=0; caller();
+  CHECK(shw[0xe8]==0x5a&&nrel==0&&*(u32*)(shw+0xb0)==0x5a5a5a5a&&*(u32*)(shw+0xb4)==0x5a5a5a5a&&ngt==1&&texslot==0x9999&&*(float*)(shw+0x84)==-170.0f
+        &&*(float*)(shw+0xcc)==1.0f&&esp_after==esp_before&&regs_ok,"rain with its own picture: its flashes, thunders and sound stay");
+  P(0x804,1); nrel=0; caller(); CHECK(shw[0xe8]==0&&nrel==6&&*(u32*)(shw+0xb0)==0x5a5a5a5a,"... and calm: only the rain's sound");
+  P(0x804,0); P(0xe04,0);
   ret_shower=0; nrel=nload=0; caller(); CHECK(got_eax==0&&nrel==0&&nload==0&&esp_after==esp_before&&regs_ok,"no shower: nothing done");
   CHECK(bad==0,"arguments");
   puts_(fails?"FAILED":"all ok"); putn(fails); sys_write("\n",1);

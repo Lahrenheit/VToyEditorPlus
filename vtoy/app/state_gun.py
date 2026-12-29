@@ -40,7 +40,7 @@ class GunOps:
         except OSError:
             return None, r.get("title", "")
 
-    def _gun_pair(self, stem: str, levels, title: str, out_dir: str = "", weather=None) -> tuple:
+    def _gun_pair(self, stem: str, levels, title: str, out_dir: str = "", weather=None, bolts=None) -> tuple:
         """The pair of DLLs of the map ``stem``, from the mode's own.  -> (mode DLL's name, {name: path})"""
         src, arm = self.find_game_dll(gungame.MODE), self.find_game_dll(gungame.ARMAS)
         if not src or not arm:
@@ -51,7 +51,7 @@ class GunOps:
         levels = gungame.check(levels or usual)
         own = [tuple(x) for x in levels] != [tuple(x) for x in usual]
         std = (gungame.settings(_read(src)) or {}).get("title", "")       # (the installed one can have a title already)
-        if not own and title == std and not (weather and weather[0]):
+        if not own and title == std and not (weather and weather[0]) and not (bolts and bolts["tornado"]):
             return gungame.MODE, {}
         out_dir = out_dir or self.export_dir()
         os.makedirs(out_dir, exist_ok=True)
@@ -64,6 +64,7 @@ class GunOps:
             if weather is not None:
                 self._apply_weather_other(tmp, weather)
             gungame.patch_mode(tmp, tmp, title, aname)
+            self._put_bolts(tmp, bolts)
             if own:
                 a = os.path.join(out_dir, aname)
                 gungame.patch_armas(arm, a + ".tmp", levels, name)
@@ -86,7 +87,7 @@ class GunOps:
             except (OSError, ValueError):
                 weather = None
         title = gungame.clean_text(title)[:40]
-        name, made = self._gun_pair(self.map_stem(), levels, title, weather=weather)
+        name, made = self._gun_pair(self.map_stem(), levels, title, weather=weather, bolts=self.bolt_settings(src) if src else None)
         self.push_undo(False, "Carrera Armada")
         gone = (gungame.MODE[:-4].lower() + "_", gungame.ARMAS[:-4].lower() + "_")
         self.custom_dlls = {**{k: v for k, v in getattr(self, "custom_dlls", {}).items() if not k.startswith(gone)}, **made}

@@ -1197,13 +1197,27 @@ class ToolPanels(MorePanels):
                     v, idx = particles.billboards(pos[m], size[m], right, up)
                     self.gl.draw_billboards(tex, v, idx, (cr, cg, cb))
         kind = self.weather_in_view()
-        if kind == "snow" and view is not None and getattr(self, "_wx_shown", ("",))[0] == self._wx_pic:       # (its picture is made)
-            tex = self.gl.faded_texture(st.SNOW_PICTURES.get(self._wx_pic, (self._wx_pic,))[0], 1.0)
-            v, idx = particles.snow(cam, right, up, time.time() % 10000.0, 80 * int(self._wx_amount), float(self._wx_ssp), float(self._wx_swind),
-                                    float(self._wx_size), float(F[2]))
-            self.gl.draw_billboards(tex, v, idx)
+        if kind and kind != "rain" and view is not None:       # the picture chosen, as the map's DLL will draw it
+            look = self.wx_look()
+            for alpha, v, idx in particles.weather(cam, right, up, time.time() % 10000.0, 80 * int(self._wx_amount), look["speed"], look["size"], look["shape"],
+                                                   float(F[2])):
+                tex = self._wx_texture(look["texture"], alpha)
+                if tex:
+                    self.gl.draw_billboards(tex, v, idx)
+        elif (kind == "rain" or o.get("rain")) and view is not None and st.fs.find("texs/" + self.GAME_DROP[0]):      # the game's own drops
+            from .. import weatherlooks as wl
+            name, size, length, fall = self.GAME_DROP
+            for alpha, v, idx in particles.weather(cam, right, up, time.time() % 10000.0, 30 * int(self._wx_amount if kind else 100), (0.0, -fall, 0.0), size,
+                                                   dict(wl.shape("rain", length), alpha=255.0, whole=True), float(F[2])):
+                tex = self._wx_texture(name, alpha)
+                if tex:
+                    self.gl.draw_billboards(tex, v, idx)
         elif kind == "rain" or o.get("rain"):
             self.gl.draw_lines(particles.rain(cam, time.time() % 1000.0, 600 if not kind else 14 * int(self._wx_amount)), (0.75, 0.8, 0.9, 1.0), True)
+        if view is not None and getattr(self, "_bolt", None):  # "Try a bolt"
+            self._bolt_draw(cam, right, up)
+        if view is not None and getattr(self, "_twist", None):  # "Try a tornado"
+            self._twist_draw(cam, right, up)
 
     # ---- 7: collision from meshes
     def sec_autohm(self) -> None:
@@ -1456,7 +1470,7 @@ class ToolPanels(MorePanels):
         _, o["sound_ranges"] = ui.checkbox("Show the reach of every sound", bool(o.get("sound_ranges")))
         imgui.text_disabled("blue = heard up to there, white = full volume inside. A selected sound always shows its own.")
         _, o["fx"] = ui.checkbox("Preview particles (smoke, fountains, bubbles)", bool(o.get("fx")))
-        _, o["rain"] = ui.checkbox("Preview rain", bool(o.get("rain")))
+        _, o["rain"] = ui.checkbox("Weather preview (rain, snow, sand)", bool(o.get("rain")))
         names = list(PARTICLE_PRESETS)
         _, self.fx_preset = ui.combo("kind##fx", min(self.fx_preset, len(names) - 1), names)
         if imgui.button("Add particle emitter here"):

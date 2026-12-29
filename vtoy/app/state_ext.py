@@ -587,6 +587,17 @@ class EditOps:
             self.hm_edit = HeightMap.load(p)
         return self.hm_edit
 
+    def heightmap_seen(self):
+        """The scene's height map only to look at it (heightmap_edit's one is written, under the scene's name, with the next save)."""
+        from ..hm import HeightMap
+        if getattr(self, "hm_edit", None) is not None:
+            return self.hm_edit
+        name = str(self.scene.heightmap_name).rstrip("\0").replace("\\", "/")
+        p = self.fs.find(name) if name else None
+        if not p:
+            raise ValueError("this scene has no height map (.hm): the floor collision comes from it")
+        return HeightMap.load(p)
+
     def scenes_using(self, file_name: str) -> list:
         """Other scenes (not the one being edited) whose map / height map field names ``file_name`` (e.g. mp_dm_loveboat.hm)."""
         key = ("nfos\\" + os.path.basename(file_name)).lower().encode("cp1252")
@@ -717,7 +728,24 @@ class EditOps:
                     ws = dllpatch.find_weather_string(data) or b""
                     # only a weather copy made for THIS map is re-made (the game's mode DLLs compare their own map, e.g.
                     # mp_CaptureTheFlag*.dll has the rain of nfos\\mp_b_marb.opt: that one is left as it is)
-                    if ws and old.lower() in ws.decode("latin-1").lower():
+                    mine = os.path.basename(dll).lower().endswith(f"_{old.lower()}.dll")
+                    rains = os.path.basename((dllpatch.weather_rain_map(data) or "").replace("\\", "/")).lower() == old.lower() + ".opt"
+                    from .. import lightning
+                    if mine and (rains or lightning.settings(data) is not None):      # its own weather, lightning, tornado: as they are
+                        new = dllpatch.rain_map_renamed(data, "nfos\\" + stem + ".opt") if rains else data
+                        if new is None:
+                            raise ValueError("no room for the new name")
+                        odir = out_dll_dir or self.export_dir()
+                        os.makedirs(odir, exist_ok=True)
+                        dname = f"{os.path.basename(dll)[:-len(old) - 5]}_{stem}.dll"
+                        with open(os.path.join(odir, dname), "wb") as f:
+                            f.write(new)
+                        self.scene.main_module_name = VStr((dname + "\0").encode("cp1252"))
+                        self.custom_dlls = dict(getattr(self, "custom_dlls", {}), **{dname.lower(): os.path.join(odir, dname)})
+                        rep.append(f"dll/{dname}")
+                        if self.gun_settings(os.path.join(odir, dname)):
+                            self._gun_renamed(os.path.join(odir, dname), rep)
+                    elif ws and old.lower() in ws.decode("latin-1").lower():
                         odir = out_dll_dir or self.export_dir()
                         base = os.path.splitext(os.path.basename(dll))[0]
                         base = re.sub("_" + re.escape(old) + "$", "", base, flags=re.I)
@@ -1828,8 +1856,7 @@ class EditOps:
     @undoable(False, "storm sky", env=True)
     def storm_preset(self) -> str:
         """Marbella's look: sky cielo_war + its dark fog (the rain itself comes from the patched DLL)."""
-        self.set_sky("cielo_war.tex", True)
-        self.dirty_scene = self.dirty_map = True
+        self.set_sky("cielo_war.tex", True)                  # (the scene's: its map file stays as it is, another scene may share it)
         return "storm: cielo_war sky + dark fog (Marbella)"
 
     def moon(self):
@@ -2290,6 +2317,8 @@ class EditOps:
                 p = self.find_game_dll(main)
                 if p:
                     cands.append((p, main))
+                if main.lower().startswith("mp_freezetag_") and self.find_game_dll("mp_FreezeTag.dll"):       # (the bots' window)
+                    cands.append((self.find_game_dll("mp_FreezeTag.dll"), "mp_FreezeTag.dll"))
         for k, p in dict(getattr(self, "custom_dlls", {}) or {}).items():
             if p and os.path.isfile(p):
                 cands.append((p, os.path.basename(p)))
@@ -2412,6 +2441,8 @@ class EditOps:
             names = list(self.scene_dll_names())
             for name in list(names):                         # DLLs a mode DLL loads itself (mp_CarreraArmada -> mp_CArmas)
                 comps = _gm.COMPANION_DLLS.get(name.lower(), [])
+                if name.lower().startswith("mp_freezetag_"):                        # (Congelados with weather or rules of its own: the bots
+                    comps = ["mp_FreezeTag.dll"]                                    # read who is frozen in that one, tools/freeze/freeze.c)
                 if not comps and name.lower().startswith("mp_carreraarmada"):       # (a map's own pair)
                     from ..gungame import armas_of
                     mp = self.find_game_dll(name)
@@ -2472,17 +2503,29 @@ class EditOps:
                 try:                                         # snow: the flake's picture goes with the map
                     flake = _dp.weather_snow(open(d, "rb").read()).get("texture")
                     if flake and "texs/" + flake not in files:
-                        tp = self.make_snow_texture(flake) if flake.lower().startswith("vtoy_copo") else \
+                        tp = self.make_snow_texture(flake) if flake.lower().startswith("vtoy_") else \
                             self.fs.find("texs/" + flake)                # (made again: an older version's is thinner)
                         if tp:
                             z.write(tp, "texs/" + flake)
                             files = files + ["texs/" + flake]
                 except (OSError, ValueError) as e:
                     self.log(f"WARNING: the snow's picture did not go into the zip ({e})")
+                try:                                         # falling lightning: its picture and its sounds go with the map
+                    from .. import lightning
+                    falls = lightning.settings(open(d, "rb").read())
+                    if falls:
+                        for ip in lightning.put_files(self.fs.root, falls):
+                            irel = os.path.relpath(ip, self.fs.root).replace(os.sep, "/")
+                            if irel.lower() not in [f.lower() for f in files]:
+                                z.write(ip, irel)
+                                files = files + [irel]
+                except (OSError, ValueError) as e:
+                    self.log(f"WARNING: the picture of the lightning did not go into the zip ({e})")
                 try:                                         # Congelados: its block of ice and its sounds go with the map
                     from .. import freezetag
                     fz = freezetag.settings(open(d, "rb").read())
-                    if fz:
+                    if fz and not (os.path.basename(d).lower() == freezetag.STANDARD.lower() != str(self.scene.main_module_name).rstrip("\0").lower()):
+                        # (that one beside the map's own copy: only the bots' window, its ice is not seen)
                         for ip in freezetag.make_ice(self.fs.root, fz):
                             irel = os.path.relpath(ip, self.fs.root).replace(os.sep, "/")
                             if irel.lower() not in [f.lower() for f in files]:
